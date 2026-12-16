@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0c1421" />
+    <title>LineRacer · Light Cycle Racing</title>
+    <meta
+      name="description"
+      content="Fahre ein 3D-Neonrennen mit Lichtmauern, Boosts und immer neuen Strecken. Allein oder mit bis zu sechs Spielern im WLAN."
+    />
+    <link rel="icon" href="assets/emblem.svg" />
+    <link rel="preload" as="image" href="assets/lineracer.webp" />
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="flag" viewBox="0 0 24 24">
+        <path d="M4 21V4m0 1c5-5 10 5 17 0v11c-7 5-12-5-17 0" />
+        <path
+          stroke="none"
+          fill="currentColor"
+          d="M4 5q2-2 5.7-.7V10Q6 8.5 4 10.5Zm5.7 5 5.7 1.5V17l-5.7-1.6Zm5.7-4Q19 6.7 21 5v5.5q-2.8 2-5.6 1Z"
+        />
+      </symbol>
+      <symbol id="keys" viewBox="0 0 24 24">
+        <rect x="1.5" y="5" width="21" height="14" rx="2" />
+        <path d="M5 9h.4m4 0h.4m4 0h.4m4 0h.4M5 12h.4m4 0h.4m4 0h.4m4 0h.4M8 15.2h8" />
+      </symbol>
+      <symbol id="gear" viewBox="0 0 24 24">
+        <path
+          d="m9.7 2-.5 2.4-2 .99-2.4-.7-2.4 4.1 1.9 1.8v2.8l-1.9 1.8 2.4 4.1 2.4-.7 2 .99.5 2.42h4.6l.5-2.42 2-.99 2.4.7 2.4-4.1-1.9-1.8v-2.8l1.9-1.8-2.4-4.1-2.4.7-2-.99-.5-2.4Z"
+        />
+        <circle cx="12" cy="12" r="3.5" />
+      </symbol>
+      <symbol id="go" viewBox="0 0 24 24"><path d="m4 5 6 7-6 7m10-14 6 7-6 7" stroke-width="2.7" /></symbol>
+      <symbol id="back" viewBox="0 0 24 24"><path d="M21 12H3m8-8-8 8 8 8" /></symbol>
+      <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" d="M6 3v18l14-9Z" /></symbol>
+      <symbol id="restart" viewBox="0 0 24 24"><path d="M4 11a8.3 8.3 0 1 1 1 5M3 4v7h7" /></symbol>
+      <symbol id="home" viewBox="0 0 24 24"><path d="m2 11 10-9 10 9m-17-2v12h5v-6h4v6h5V9" /></symbol>
+      <symbol id="expand" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6" /></symbol>
+      <symbol id="shrink" viewBox="0 0 24 24"><path d="M3 9h6V3m6 0v6h6m0 6h-6v6m-6 0v-6H3" /></symbol>
+      <symbol id="sound" viewBox="0 0 24 24">
+        <path d="M2 9h4l6-5v16l-6-5H2Zm14-1a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14" />
+      </symbol>
+      <symbol id="silent" viewBox="0 0 24 24"><path d="M2 9h4l6-5v16l-6-5H2Zm14 0 6 6m0-6-6 6" /></symbol>
+      <symbol id="guard" viewBox="0 0 24 24">
+        <path d="m12 2 9 3v6q-1 7-9 11-8-4-9-11V5Z" />
+        <path d="m8 12 3 3 5-6" />
+      </symbol>
+      <symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="4" /></symbol>
+      <symbol id="lan" viewBox="0 0 24 24">
+        <path d="M2 8q10-9 20 0M5 12q7-6.5 14 0M8 16q4-4 8 0" />
+        <circle cx="12" cy="19" r="1" />
+      </symbol>
+      <symbol id="cup" viewBox="0 0 24 24">
+        <path d="M6 3h12v5q0 7-6 7t-6-7Zm0 2H2q0 8 6 7m10-7h4q0 8-6 7m-4 4v5m-5 0h10" />
+      </symbol>
+      <symbol id="loot" viewBox="0 0 24 24">
+        <path d="m12 2 9 5v10l-9 5-9-5V7Zm3 4-7 7h4l-2 5 6-7h-3Z" />
+      </symbol>
+      <symbol id="barrier" viewBox="0 0 24 24">
+        <path d="M3 19V9l18-6v15L3 21Zm6-12v13m6-15v14M3 15l18-4" />
+      </symbol>
+      <symbol id="burst" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 10-13h-7Z" /></symbol>
+      <symbol id="trap" viewBox="0 0 24 24"><path d="M5 3h14M5 21h14M7 3v4l10 10v4m0-18v4L7 17v4" /></symbol>
+      <symbol id="pulse" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="3" />
+        <circle cx="12" cy="12" r="7" />
+        <path d="M5 4Q-2 12 5 20M19 4q7 8 0 16" />
+      </symbol>
+      <symbol id="vault" viewBox="0 0 24 24"><path d="m5 10 7-7 7 7M5 17l7-7 7 7M3 21h18" /></symbol>
+    </svg>
+    <div id="art"></div>
+    <canvas id="scene" hidden></canvas>
+    <canvas id="effects"></canvas>
+    <section id="hud" hidden aria-label="Rennanzeigen">
+      <div class="stats">
+        <div><label>Platz</label><strong id="place">6</strong><small> / 6</small></div>
+        <div><label>Runde</label><strong id="lap">1</strong><small> / 3</small></div>
+      </div>
+      <div class="timer"><label>Rennzeit</label><b id="timer">00:00.000</b></div>
+      <canvas width="380" height="380" id="map"></canvas>
+      <div class="shield">
+        <svg><use href="#guard" /></svg>
+        <div>
+          <label>Schild <span id="shieldtext">Bereit</span></label>
+          <div class="gauge"><i id="charge"></i></div>
+        </div>
+        <kbd>Space</kbd>
+      </div>
+      <div class="speed">
+        <div><strong id="speed">0</strong><small> km/h</small></div>
+        <div class="gauge"><i id="rpm"></i></div>
+      </div>
+      <div id="boost" hidden>Boost</div>
+      <div id="mirror" hidden></div>
+      <div id="item">
+        <svg><use href="#loot" /></svg>
+        <div><label id="itemName">Item</label><small id="itemTip">Box einsammeln</small></div>
+        <kbd>E</kbd><i></i>
+      </div>
+      <div id="arrival" hidden></div>
+      <div id="touch">
+        <button data-key="left" aria-label="Links lenken">‹</button
+        ><button data-key="right" aria-label="Rechts lenken">›</button>
+        <button data-key="brake">Bremse</button>
+        <button data-key="shield" aria-label="Schild">
+          <svg><use href="#guard" /></svg>
+        </button>
+        <button data-key="use" aria-label="Fähigkeit einsetzen">
+          <svg><use href="#loot" /></svg>
+        </button>
+      </div>
+      <div id="alert" role="status"></div>
+      <div id="count"></div>
+      <button id="pauseBtn" aria-label="Pause (Esc)" title="Pause (Esc)">
+        <svg><use href="#pause" /></svg>
+      </button>
+    </section>
+    <main id="menu">
+      <header>
+        <div class="brand"><img src="assets/emblem.svg" alt="" /> Light Cycle Racing</div>
+        <div class="tools">
+          <button id="audio" aria-label="Ton umschalten (M)" title="Ton umschalten (M)">
+            <svg><use href="#sound" /></svg>
+          </button>
+          <button id="full" aria-label="Vollbild umschalten (F)" title="Vollbild umschalten (F)">
+            <svg><use href="#expand" /></svg>
+          </button>
+        </div>
+      </header>
+      <div class="stack">
+        <h1><img src="assets/lineracer.svg" alt="LineRacer" /></h1>
+        <div id="panel"></div>
+        <nav id="choices" aria-label="Menü"></nav>
+      </div>
+      <footer>
+        <div id="tips"></div>
+        <a
+          class="imprint"
+          href="https://godmodeai2025.github.io/MarkZimmermann/#haftung"
+          rel="noopener noreferrer"
+          target="_blank"
+          >Impressum</a
+        >
+        <div class="track">
+          <canvas width="200" height="160" id="circuit"></canvas>
+          <div><b id="trackName">Sunset Bay</b><span id="trackInfo"></span></div>
+        </div>
+      </footer>
+    </main>
+    <dialog id="lobby" aria-labelledby="roomTitle"></dialog>
+    <div id="toast" role="status"></div>
+    <noscript>Für dieses Spiel muss JavaScript aktiviert sein.</noscript>
+  </body>
+</html>
