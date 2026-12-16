@@ -1,7 +1,7 @@
 import * as T from './lib/three.module.min.js';
 import { clamp } from './track.js?v=2.1';
 import { riders, altitude, paceBoost } from './race.js?v=2.1';
-import { makeBike, CHASE_ONLY, REAR_ONLY } from './bike.js?v=2.1.1';
+import { makeBike, CHASE_ONLY, REAR_ONLY } from './bike.js?v=2.2';
 import { createCity } from './city.js?v=2.1';
 import { Lighting } from './lighting.js?v=2.1';
 import { createItems } from './pickups.js?v=2.1';
@@ -37,9 +37,17 @@ export class World {
     this.current = track.level;
   }
   resize() {
-    this.renderer.setPixelRatio(
-      Math.min(window.devicePixelRatio, 1.5, (this.small ? 1270 : 2080) / Math.max(innerWidth, innerHeight)),
+    const ratio = Math.min(
+      window.devicePixelRatio,
+      1.5,
+      (this.small ? 1270 : 2080) / Math.max(innerWidth, innerHeight),
     );
+    // Do not reallocate the drawing buffer between the warm-up frame and "go".
+    if (this.width === innerWidth && this.height === innerHeight && this.renderer.getPixelRatio() === ratio)
+      return;
+    this.width = innerWidth;
+    this.height = innerHeight;
+    this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(innerWidth, innerHeight, false);
     const { width, height } = this.renderer.domElement;
     this.lights.resize(width, height);

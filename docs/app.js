@@ -14,9 +14,9 @@ import {
 import { createTrack, clamp, mod } from './track.js?v=2.1';
 import { loadCareer, saveCareer, fresh, standings, POINTS, award } from './career.js';
 import { Sound } from './audio.js?v=2.1';
-import { World } from './world.js?v=2.1.1';
-import { snapshot, readFrame } from './network.js?v=2.1';
-import { showLobby, openRoom, hideLobby, leaveLobby, backToRoom } from './lobby.js?v=2.1';
+import { World } from './world.js?v=2.2';
+import { snapshot, readFrame, START_WAIT } from './network.js?v=2.2';
+import { showLobby, openRoom, hideLobby, leaveLobby, backToRoom } from './lobby.js?v=2.2';
 
 const $ = (id) => document.getElementById(id);
 const menu = $('menu'),
@@ -49,8 +49,7 @@ let state = 'home',
   streamTime = 0,
   lastKeys = 0,
   lastMask = -1,
-  ready = new Set(),
-  started = false,
+  launchNumber = 0,
   waitTimer;
 const symbol = (name) => '<svg aria-hidden="true"><use href="#' + name + '"/></svg>';
 const action = (icon, name, run) => ({ icon, name, run });
@@ -417,6 +416,7 @@ window.addEventListener('keyup', (e) => keys.delete(e.code));
 window.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.altKey || e.metaKey || $('lobby').open) return;
   if (!$('loading').hidden) {
+    if (e.code === 'Escape' && session?.starting) return cancelStart();
     if (state === 'loading' || driving()) keys.add(e.code);
     return;
   }
@@ -465,24 +465,84 @@ function count(value) {
   $('count').classList.add('pop');
   sound.cue(value ? 'tick' : 'go');
 }
-async function prepare(level, names, difficulty, slot = 0) {
+const nextPaint = () => new Promise((resolve) => requestAnimationFrame(resolve));
+function returnToGrid(reason) {
+  if (!session) return;
+  clearTimeout(waitTimer);
+  session.finishLoading();
+  $('loading').hidden = true;
+  show('home');
+  backToRoom(reason);
+}
+function cancelStart(reason = 'cancel') {
+  if (!session?.starting) return;
+  if (guest()) session.broadcast({ type: 'notReady', id: session.starting.id, reason });
+  returnToGrid(reason);
+}
+$('cancelStart').onclick = () => cancelStart();
+
+function showWaiting() {
+  const grid = session?.starting;
+  if (!grid || grid.waiting.has(session.slot)) return;
+  const drivers = [...grid.waiting].map((seat) => session.names[seat]).join(', ');
+  $('loadText').textContent = session.host
+    ? 'Warte auf ' + drivers + ' …'
+    : 'Warte auf den gemeinsamen Start …';
+}
+function begin() {
+  clearTimeout(waitTimer);
+  if (session) {
+    const { id } = session.starting;
+    if (session.host) session.broadcast({ type: 'go', id });
+    session.finishLoading();
+  }
+  $('loading').hidden = true;
+  resume(false);
+  count(3);
+}
+function riderReady(id, seat) {
+  if (!session?.starting || session.starting.id !== id) return;
+  if (session.confirmReady(id, seat)) {
+    if (session.host) return begin();
+    session.broadcast({ type: 'ready', id });
+  }
+  showWaiting();
+}
+async function start(lan = null, order = null) {
+  session = lan;
+  const level = lan ? lanScore.level : career.level;
+  const id = order?.id ?? ++launchNumber;
+  if (lan) {
+    lan.cancel();
+    lan.startLoading(id);
+    if (!lan.peers.size) return cancelStart('lost');
+    clearTimeout(waitTimer);
+    waitTimer = setTimeout(() => cancelStart('timeout'), START_WAIT);
+    if (lan.host)
+      lan.broadcast(lan.info({ type: 'start', id, difficulty: config.difficulty, career: lanScore }));
+  }
+  const attempt = lan?.starting;
+  const current = () => state === 'loading' && session === lan && lan?.starting === attempt;
   state = 'loading';
-  started = false;
   resetKeys();
   menu.hidden = true;
   $('hud').hidden = true;
   $('loading').hidden = false;
+  $('cancelStart').hidden = !lan;
   $('loadText').textContent = 'Level ' + level + ' · Strecke wird aufgebaut …';
-  const pending = session;
-  // Give the browser a paint before generating meshes and compiling shaders.
-  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-  if (state !== 'loading' || session !== pending) return false;
+  // Keep the lobby connection responsive between CPU work and the first GPU frame.
+  await nextPaint();
+  await nextPaint();
+  if (!current()) return;
   try {
-    world ??= new World($('scene'));
     if (track.level !== level) track = createTrack(level);
-    world.reset(track);
-    race = createRace(difficulty, track, names, crypto.getRandomValues(new Uint32Array(1))[0]);
-    race.player = race.bikes[slot];
+    race = createRace(
+      order?.difficulty ?? config.difficulty,
+      track,
+      lan?.names ?? ['Du'],
+      crypto.getRandomValues(new Uint32Array(1))[0],
+    );
+    race.player = race.bikes[lan?.slot ?? 0];
     race.events = race.player.events;
     race.place = race.player.place;
     countdown = 3;
@@ -490,56 +550,37 @@ async function prepare(level, names, difficulty, slot = 0) {
     alertTime = 0;
     streamTime = 0;
     lastMask = -1;
-    started = !session;
     $('alert').textContent = '';
     $('arrival').hidden = true;
     $('hud').style.setProperty('--bike', hex(race.player.color));
-    resume(false);
+    $('scene').hidden = false;
+    $('art').hidden = true;
+    world ??= new World($('scene'));
+    await nextPaint();
+    if (!current()) return;
+    world.reset(track);
+    $('loadText').textContent = 'Level ' + level + ' · Grafik wird vorbereitet …';
+    await nextPaint();
+    if (!current()) return;
     world.draw(race, 0, config.particles, config.mirror);
+    await nextPaint();
+    if (!current()) return;
+    if (world.renderer.getContext().isContextLost()) throw Error('WebGL-Kontext verloren');
     refresh(config.mirror);
   } catch (err) {
     console.error(err);
+    // A failed WebGL context cannot be reused when the host retries the race.
+    world?.renderer.dispose();
+    world = null;
+    const canvas = $('scene');
+    canvas.replaceWith(canvas.cloneNode(false));
+    if (lan) return cancelStart('graphics');
     home();
-    toast('3D-Grafik nicht verfügbar. Bitte WebGL 2 aktivieren.', 5000);
-    return false;
+    toast('Strecke nicht geladen. Bitte WebGL 2 prüfen und erneut versuchen.', 5000);
+    return;
   }
-  if (session) {
-    $('count').classList.remove('pop');
-    $('count').textContent = '';
-    $('loadText').textContent = 'Warte auf die anderen Fahrer …';
-  } else {
-    $('loading').hidden = true;
-    count(3);
-  }
-  previous = performance.now();
-  return true;
-}
-async function start(lan = null) {
-  session = lan;
-  if (!lan) return prepare(career.level, ['Du'], config.difficulty);
-  lan.cancel();
-  lan.locked = true;
-  ready.clear();
-  clearTimeout(waitTimer);
-  lan.broadcast(lan.info({ type: 'start', difficulty: config.difficulty, career: lanScore }));
-  if (!(await prepare(lanScore.level, lan.names, config.difficulty))) return;
-  waitTimer = setTimeout(() => {
-    if (!started && session === lan) {
-      for (const p of lan.peers.values()) if (!ready.has(p.seat)) lan.drop(p);
-      begin();
-    }
-  }, 18000);
-  begin();
-}
-function begin() {
-  if (!session?.host || state === 'loading' || started || ready.size < session.peers.size) return;
-  clearTimeout(waitTimer);
-  started = true;
-  $('loading').hidden = true;
-  previous = performance.now();
-  $('alert').textContent = '';
-  count(3);
-  session.broadcast({ type: 'go' });
+  if (!lan) return begin();
+  riderReady(id, lan.slot);
 }
 function pause() {
   if (session?.host) session.broadcast({ type: 'pause' });
@@ -591,50 +632,46 @@ function cue(ev) {
 const hooks = {
   home,
   start: () => start(openRoom()),
-  lobby: () => {
-    if (session) {
-      show('home');
-      backToRoom();
-    }
-  },
-  lost: () => {
+  lobby: returnToGrid,
+  lost: (reason) => {
+    const whileLoading = !!session?.starting;
     home();
-    toast('Verbindung zum Gastgeber beendet.', 3700);
+    if (whileLoading && reason !== 'closed')
+      showLobby(hooks, '', 'Verbindung beim Start unterbrochen. Lass dir eine neue Einladung geben.');
+    else toast('Verbindung zum Gastgeber beendet.', 3700);
   },
   drop: (id) => {
     if (!session?.host) return;
-    ready.delete(id);
-    if (!race || state === 'loading') return;
+    if (session.starting || countdown > 0) return returnToGrid('lost');
+    if (!race) return;
     const b = race.bikes[id];
     b.human = false;
-    begin();
     toast(b.name + ' fährt mit KI weiter.');
   },
-  data: async (msg, id) => {
-    if (msg.type === 'ready') {
-      if (session?.host) {
-        ready.add(id);
-        begin();
-      }
+  data: (msg, id) => {
+    if (msg.type === 'ready' && session?.host) return riderReady(msg.id, id);
+    // A guest can press Cancel just as the host's countdown reaches the network.
+    if (
+      msg.type === 'notReady' &&
+      session?.host &&
+      msg.id === launchNumber &&
+      (session.starting || countdown > 0)
+    ) {
+      returnToGrid(['timeout', 'graphics'].includes(msg.reason) ? msg.reason : 'cancel');
       return;
     }
     if (msg.type === 'start') {
       hideLobby();
-      session = openRoom();
-      session.locked = true;
       lanScore = msg.career;
-      if (await prepare(lanScore.level, session.names, msg.difficulty, session.slot))
-        session.broadcast({ type: 'ready' });
+      start(openRoom(), msg);
       return;
     }
     if (!guest() || !race) return;
     if (msg.type === 'go') {
-      started = true;
-      $('loading').hidden = true;
-      $('alert').textContent = '';
-      count(3);
+      if (session.starting?.id === msg.id && session.starting?.waiting.size === 0) begin();
       return;
     }
+    if (session.starting || !session.locked) return;
     if (msg.type === 'pause') {
       race.hostPaused = true;
       show('pause');
@@ -664,7 +701,6 @@ function update(dt, now) {
   const steer =
     Number(keys.has('KeyD') || keys.has('ArrowRight') || pressed.includes('right')) -
     Number(keys.has('KeyA') || keys.has('ArrowLeft') || pressed.includes('left'));
-  if (!started) return;
   if (guest()) {
     const mask =
       (gas ? 1 : 0) |

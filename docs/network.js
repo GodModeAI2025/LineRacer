@@ -2,6 +2,13 @@ import { deflateSync, inflateSync } from './lib/deflate.js';
 import { abilities } from './race.js?v=2.1';
 import { validCareer } from './career.js';
 
+export const START_WAIT = 60000;
+const protocol = 3;
+function checkVersion(code) {
+  if (code.protocol !== protocol)
+    throw Error('Unterschiedliche Spielversionen. Beide Seiten neu laden und eine neue Einladung erstellen.');
+}
+
 // A "room" lives exclusively inside the host browser. The invitation and
 // reply carry the complete gathered description, so no rendezvous service,
 // discovery beacon, STUN server or TURN relay is involved.
@@ -164,6 +171,31 @@ export class Room {
     this.names = [isHost ? this.name : null, null, null, null, null, null];
     this.inputs = [];
     this.locked = false;
+    this.starting = null;
+  }
+  startLoading(id) {
+    this.locked = true;
+    for (const p of this.peers.values()) p.seen = performance.now();
+    // Keep the original grid intact. Losing a seat must not count as a ready signal.
+    this.starting = {
+      id,
+      count: this.peers.size,
+      waiting: new Set([this.slot, ...this.peers.keys()]),
+    };
+  }
+  confirmReady(id, seat) {
+    const grid = this.starting;
+    if (!grid || grid.id !== id || !grid.waiting.delete(seat)) return false;
+    return grid.waiting.size === 0 && this.peers.size > 0 && this.peers.size === grid.count;
+  }
+  finishLoading() {
+    this.starting = null;
+    for (const p of this.peers.values()) p.seen = performance.now();
+  }
+  silent(p, now) {
+    // Shader compilation can block both ping and message handlers on a phone.
+    const limit = this.starting ? START_WAIT + 5000 : this.locked ? 6500 : 30000;
+    return now - p.seen > limit;
   }
   info(extra = {}) {
     return { type: 'lobby', names: this.names, ...extra };
@@ -197,7 +229,7 @@ export class Room {
       // seconds. Paused races and the lobby also need a sign of life.
       p.seen = performance.now();
       p.heartbeat = setInterval(() => {
-        if (performance.now() - p.seen > 6500) this.drop(p);
+        if (this.silent(p, performance.now())) this.drop(p);
         else send(channel, '{"type":"ping"}');
       }, 1100);
       this.pending = null;
@@ -217,7 +249,7 @@ export class Room {
       const state = pc.iceConnectionState;
       if ([state, pc.connectionState].some((s) => s === 'failed' || s === 'closed')) return this.drop(p);
       if (state === 'disconnected' || pc.connectionState === 'disconnected')
-        p.grace = setTimeout(() => this.drop(p), 8000);
+        p.grace = setTimeout(() => this.drop(p), this.starting ? START_WAIT : 8000);
       if (!p.opened && this.host && p.pc.remoteDescription && ['connected', 'completed'].includes(state))
         this.hooks.progress?.('Gerät gefunden. Öffne den Spielkanal …');
     };
@@ -248,16 +280,21 @@ export class Room {
             use: !!(mask & 32) || !!before?.use,
           };
           p.last = performance.now();
-        } else if (v.type === 'ready') this.hooks.data?.(v, seat);
-        else if (v.type === 'leave') this.drop(p);
+        } else if (v.type === 'ready' || v.type === 'notReady') {
+          if (this.locked && Number.isSafeInteger(v.id)) this.hooks.data?.(v, seat);
+        } else if (v.type === 'leave') this.drop(p);
       } else {
         if (isFrame !== (v.type === 'frame')) return;
         if (v.type === 'lobby' || v.type === 'start') {
           if (!Array.isArray(v.names) || v.names.length !== 6) return;
           this.names = v.names.map((n) => (n ? safeName(n) : null));
-          if (v.type === 'start' && (!validCareer(v.career) || ![0, 1, 2].includes(v.difficulty))) return;
+          if (
+            v.type === 'start' &&
+            (!Number.isSafeInteger(v.id) || !validCareer(v.career) || ![0, 1, 2].includes(v.difficulty))
+          )
+            return;
         }
-        if (v.type === 'close') this.drop(p);
+        if (v.type === 'close') this.drop(p, false, 'closed');
         else this.hooks.data?.(v, seat);
       }
     };
@@ -282,19 +319,20 @@ export class Room {
     const p = this.peer(seat, token());
     const sdp = await gather(p.pc, await p.pc.createOffer());
     if (p.closed) throw Error('Einladung abgebrochen.');
-    return pack({ type: 'offer', id: p.id, seat, name: this.name, sdp });
+    return pack({ type: 'offer', protocol, id: p.id, seat, name: this.name, sdp });
   }
   async join(code) {
     if (this.host || this.closed) throw Error('Bitte zuerst eine Lobby wählen.');
     this.cancel();
     const offer = await unpack(code, 'offer');
+    checkVersion(offer);
     if (this.closed) return;
     const p = this.peer(offer.seat, offer.id);
     this.slot = p.seat;
     await p.pc.setRemoteDescription({ type: 'offer', sdp: offer.sdp });
     const sdp = await gather(p.pc, await p.pc.createAnswer());
     this.timeout(p);
-    return pack({ type: 'answer', id: p.id, seat: p.seat, name: this.name, sdp });
+    return pack({ type: 'answer', protocol, id: p.id, seat: p.seat, name: this.name, sdp });
   }
   async accept(code) {
     const p = this.pending;
@@ -302,6 +340,7 @@ export class Room {
     const answer = await unpack(code, 'answer');
     if (answer.seat !== p.seat || answer.id !== p.id)
       throw Error('Die Antwort gehört zu einer anderen Einladung.');
+    checkVersion(answer);
     p.name = safeName(answer.name, 'Gast ' + p.seat);
     await p.pc.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
     if (!p.opened) this.timeout(p);
@@ -309,7 +348,7 @@ export class Room {
   cancel() {
     if (this.pending) this.drop(this.pending, true);
   }
-  drop(p, quiet = false) {
+  drop(p, quiet = false, reason = 'disconnected') {
     if (!p || p.closed) return;
     p.closed = true;
     clearInterval(p.heartbeat);
@@ -326,7 +365,7 @@ export class Room {
       setTimeout(() => p.pc.close(), 150);
     } else p.pc.close();
     if (this.host && !this.locked && p.opened) this.broadcast(this.info());
-    if (!quiet && !this.closed) this.hooks.change?.(p.opened ? 'lost' : 'failed', p.seat);
+    if (!quiet && !this.closed) this.hooks.change?.(p.opened ? 'lost' : 'failed', p.seat, reason);
   }
   close() {
     if (this.closed) return;
