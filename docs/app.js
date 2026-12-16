@@ -14,7 +14,7 @@ import {
 import { createTrack, clamp, mod } from './track.js?v=2.1';
 import { loadCareer, saveCareer, fresh, standings, POINTS, award } from './career.js';
 import { Sound } from './audio.js?v=2.1';
-import { World } from './world.js?v=2.1';
+import { World } from './world.js?v=2.1.1';
 import { snapshot, readFrame } from './network.js?v=2.1';
 import { showLobby, openRoom, hideLobby, leaveLobby, backToRoom } from './lobby.js?v=2.1';
 

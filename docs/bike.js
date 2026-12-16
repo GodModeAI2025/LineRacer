@@ -12,6 +12,8 @@ const black = 0x101324,
   grey = 0x555978,
   metal = 0xa9aac2;
 const vector = (a) => new T.Vector3(...a);
+export const CHASE_ONLY = 1,
+  REAR_ONLY = 2;
 
 // Bake all parts of one bike into just two coloured meshes.
 function model(color) {
@@ -367,12 +369,12 @@ export function makeBike(scene, color) {
   ];
   return (b, player, track) => {
     const { point, at } = track;
-    // Do not let a bike directly behind the player obscure the chase camera.
     const behind = gap(player.d, b.d, track.length);
-    frame.visible =
-      (!b.finish || b === player) &&
-      Math.abs(behind) < 256 &&
-      !(behind > 1.3 && behind < 7 && Math.abs(player.x - b.x) < 1.36);
+    frame.visible = (!b.finish || b === player) && Math.abs(behind) < 256;
+    // Occluders in the chase view are exactly the riders we need in the mirror.
+    const close = behind > 1.3 && behind < 7 && Math.abs(player.x - b.x) < 1.36;
+    const layer = b === player ? CHASE_ONLY : close ? REAR_ONLY : 0;
+    if (!frame.layers.isEnabled(layer)) frame.traverse((part) => part.layers.set(layer));
     const f = at(b.d);
     frame.position.copy(point(b.d, b.x, 0.057));
     frame.rotation.set(Math.atan(f.grade), -Math.atan2(f.rz, f.rx), Math.atan(f.bank), 'YXZ');
