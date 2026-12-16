@@ -9,7 +9,7 @@ const slow = setTimeout(() => {
 try {
   const cover = new Image();
   cover.src = 'assets/lineracer.webp';
-  const [game] = await Promise.all([import('./app.js?v=2.1'), cover.decode()]);
+  const [game] = await Promise.all([import('./app.js?v=2.1.1'), cover.decode()]);
   if (!document.getElementById('gameStyle').sheet?.cssRules.length) throw Error('Stylesheet nicht geladen.');
   await document.fonts.ready;
   game.init();

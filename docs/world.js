@@ -1,7 +1,7 @@
 import * as T from './lib/three.module.min.js';
 import { clamp } from './track.js?v=2.1';
 import { riders, altitude, paceBoost } from './race.js?v=2.1';
-import { makeBike } from './bike.js?v=2.1';
+import { makeBike, CHASE_ONLY, REAR_ONLY } from './bike.js?v=2.1.1';
 import { createCity } from './city.js?v=2.1';
 import { Lighting } from './lighting.js?v=2.1';
 import { createItems } from './pickups.js?v=2.1';
@@ -12,6 +12,8 @@ export class World {
     this.renderer = new T.WebGLRenderer({ canvas, alpha: false, powerPreference: 'high-performance' });
     this.camera = new T.PerspectiveCamera(61, 1, 0.12, 1300);
     this.rear = new T.PerspectiveCamera(38, 3.54, 0.12, 1300);
+    this.camera.layers.enable(CHASE_ONLY);
+    this.rear.layers.enable(REAR_ONLY);
     this.city = new T.Group();
     const scene = (this.scene = new T.Scene());
     scene.add(this.city);
@@ -78,8 +80,8 @@ export class World {
       const side = Math.round((innerWidth - width) / 2),
         bottom = Math.floor(innerHeight * 0.968) - height;
       // Centre the mirror on the rider and flip the texture left to right.
-      this.rear.position.copy(track.point(b.d - 1.68, b.x * 0.92, 3.46 + h * 0.55));
-      this.rear.lookAt(track.point(b.d - 15, b.x * 0.7, 1.14));
+      this.rear.position.copy(track.point(b.d + 0.45, b.x * 0.96, 2.45 + h * 0.55));
+      this.rear.lookAt(track.point(b.d - 15, b.x * 0.8, 0.48));
       renderer.setRenderTarget(this.lights.rearView);
       this.lights.road.uniforms.reflectionStrength.value = 0;
       renderer.render(this.scene, this.rear);
