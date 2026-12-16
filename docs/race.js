@@ -1,9 +1,10 @@
-import { createTrack, HALF, clamp, mod, PAD_HALF, rng } from './track.js';
+import { createTrack, HALF, clamp, mod, PAD_HALF, rng } from './track.js?v=2.1';
 
 export const LAPS = 3,
   STEP = 1 / 120,
   SHIELD_TIME = 3,
   RECHARGE = 9,
+  DRAW_TIME = 1.4,
   BOOST_TIME = 1.65;
 export const riders = [
   ['Du', 0xff3d19],
@@ -111,6 +112,10 @@ export function createRace(difficulty = 1, track = createTrack(), humans = ['Du'
     events: bikes[0].events,
     finished: false,
     finishLine: track.length * LAPS,
+    // A nonzero time marks the exact box taken and drives its burst effect.
+    taken: Array.from({ length: LAPS * track.boxes.length }, (_, i) =>
+      track.boxes[i % track.boxes.length].lanes.map(() => 0),
+    ),
     walls: [],
     traps: [],
     pulses: [],
@@ -169,11 +174,11 @@ function pickItem(b) {
   b.item = b.bag.pop();
   b.itemAge = 0;
   b.items++;
-  b.pickup = 0.55;
+  b.pickup = DRAW_TIME;
   event(b, 'pickup');
 }
 function deploy(r, b) {
-  if (!b.item || b.active) return;
+  if (!b.item || b.active || b.pickup > 0) return;
   const kind = b.item;
   b.item = '';
   b.active = kind;
@@ -262,9 +267,16 @@ function botInput(race, b, curve) {
   const take = (b.id * 5 + Math.max(0, padIndex) * 3 + lap * 2) % 7 < [2, 3, 5][race.difficulty];
   const line = 5.8 * Math.sin(b.d * 0.0105 + b.id * 2.7) + curve * 110;
   let goal = take && distance < 120 ? p.x : line;
-  const gate = boxes.find((g) => g.d > local);
-  if (!b.item && gate && gate.d - local < 67)
-    goal = gate.lanes.reduce((a, x) => (Math.abs(x - line) < Math.abs(a - line) ? x : a));
+  const i = boxes.findIndex((g) => g.d > local);
+  if (!b.item && i >= 0 && boxes[i].d - local < 67) {
+    const taken = race.taken[lap * boxes.length + i];
+    let best = Infinity;
+    for (const [j, x] of boxes[i].lanes.entries()) {
+      if (taken[j] || Math.abs(x - line) >= best) continue;
+      goal = x;
+      best = Math.abs(x - line);
+    }
+  }
   let behind = false,
     danger = false,
     close = false;
@@ -316,7 +328,10 @@ function advance(r, b, input, dt) {
   for (const k of ['shield', 'boost', 'immune', 'hit', 'contact', 'pickup', 'slow', 'timer'])
     b[k] = Math.max(0, b[k] - dt);
   if (!b.timer) b.active = '';
-  if (b.item) b.itemAge += dt;
+  if (b.item && !b.pickup) {
+    if (!b.itemAge) event(b, 'reveal');
+    b.itemAge += dt;
+  }
   if (!b.shield) b.charge = Math.min(1, b.charge + dt / RECHARGE);
   const track = r.track,
     curve = track.at(b.d + 3).curve;
@@ -370,14 +385,13 @@ function advance(r, b, input, dt) {
   if (!b.item && altitude(b) < 2.2)
     for (const [i, gate] of track.boxes.entries()) {
       const key = lap * track.boxes.length + i;
-      if (
-        b.lastGate !== key &&
-        Math.abs(local - gate.d) < 1.62 &&
-        gate.lanes.some((x) => Math.abs(x - b.x) < 1.54)
-      ) {
-        b.lastGate = key;
-        pickItem(b);
-      }
+      if (b.lastGate === key || Math.abs(local - gate.d) >= 1.62) continue;
+      const lane = gate.lanes.findIndex((x, j) => !r.taken[key][j] && Math.abs(x - b.x) < 1.54);
+      if (lane < 0) continue;
+      r.taken[key][lane] = r.time;
+      b.lastGate = key;
+      pickItem(b);
+      break;
     }
   if (lap > 0 && lap > Math.floor(prev / track.length)) {
     const time = r.time - ((b.d - lap * track.length) / (b.d - prev)) * dt;

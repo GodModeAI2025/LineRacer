@@ -1,5 +1,5 @@
 import * as T from './lib/three.module.min.js';
-import { altitude, paceBoost, gap } from './race.js';
+import { altitude, paceBoost, gap } from './race.js?v=2.1';
 import { softLight } from './paint.js';
 
 const PI = Math.PI,

@@ -1,5 +1,5 @@
 import * as T from './lib/three.module.min.js';
-import { HALF, PAD_HALF, rng } from './track.js';
+import { HALF, PAD_HALF, rng } from './track.js?v=2.1';
 import { plantPalms } from './palms.js';
 import * as paint from './paint.js';
 

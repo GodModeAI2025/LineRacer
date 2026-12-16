@@ -820,7 +820,10 @@ label {
   box-shadow: 0 4px 16px #0f052da1;
 }
 #hud.rear .timer {
-  display: none;
+  left: auto;
+  transform: none;
+  right: calc(3.5vw + clamp(39px, 3.2vw, 58px) + 1.2em);
+  text-align: right;
 }
 #hud.rear #alert {
   top: 22%;
@@ -1146,6 +1149,12 @@ label {
   #hud.rear .stats {
     top: 11.5vh;
   }
+  #hud.rear .timer {
+    left: 3.5vw;
+    right: auto;
+    text-align: left;
+    font-size: 0.86em;
+  }
   #hud .timer {
     top: 4.15vh;
   }
@@ -1253,5 +1262,221 @@ label {
   }
   #menu:is(.powers, .controls, .ranking) #panel p {
     margin-top: 0.4em;
+  }
+}
+
+/* The scrolling strip stays above the vanishing point, clear of the bike. */
+#draw {
+  font-size: clamp(11px, min(2.15vh, 3.8vw), 26px);
+  width: 16.5em;
+  top: 12.5%;
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+}
+#reel {
+  height: 3.85em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  color: var(--accent);
+  background: linear-gradient(90deg, #0d10225e, #0b0b1ce6 23%, #111126f7 50%, #0b0b1ce6 77%, #0d10225e);
+  clip-path: polygon(5% 0, 100% 0, 95% 100%, 0 100%);
+}
+#reel span {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 3.15em;
+  height: 3.15em;
+  will-change: transform, opacity;
+}
+#reel svg {
+  width: 2.08em;
+  height: 2.08em;
+  filter: drop-shadow(0 0 0.24em currentColor);
+}
+#reel:before {
+  content: '';
+  width: 3.38em;
+  height: 3.38em;
+  transform: skew(-7deg);
+  border: 2px solid currentColor;
+  background: linear-gradient(#ffffff24, #a3aaff0c);
+  box-shadow:
+    inset 0 0 0.78em #ffffff1a,
+    0 0 0.74em currentColor;
+}
+#draw:before,
+#draw:after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 1.04em;
+  height: 0.59em;
+  background: #fff9e8;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  top: -0.21em;
+  z-index: 1;
+}
+#draw:after {
+  top: 3.48em;
+  transform: translateX(-50%) rotate(180deg);
+}
+#reward {
+  display: block;
+  color: #fff9ec;
+  font: italic 800 1.65em/1.1 Race;
+  text-shadow:
+    0 2px 6px #050512,
+    0 0 0.28em #050512;
+  text-transform: uppercase;
+  letter-spacing: 0.045em;
+  margin-top: 0.26em;
+}
+#draw.landed #reel:before {
+  background: color-mix(in srgb, currentColor 28%, transparent);
+}
+#item.rolling kbd {
+  visibility: hidden;
+}
+#hud.drawing #alert {
+  top: 32%;
+}
+#hud.rear #draw {
+  top: 18%;
+}
+#hud.rear.drawing #alert {
+  top: 37%;
+}
+@media (min-height: 450px) and (prefers-reduced-motion: no-preference) {
+  #draw.landed #reel,
+  #draw.landed #reward {
+    animation: lockIn 0.32s ease-out both;
+  }
+  @keyframes lockIn {
+    0% {
+      scale: 0.95;
+    }
+    30% {
+      scale: 1.12;
+    }
+    100% {
+      scale: 1;
+    }
+  }
+}
+@media (max-aspect-ratio: 1/1) {
+  #hud #draw {
+    top: 13%;
+    font-size: min(3.65vw, 2.1vh);
+  }
+  #hud.rear #draw {
+    top: 19%;
+  }
+}
+@media (max-height: 450px) {
+  #draw {
+    font-size: clamp(8px, 2.55vh, 11px);
+    top: 15%;
+  }
+  #hud.drawing #alert {
+    top: 36%;
+  }
+  #hud.rear.drawing #alert {
+    top: 42%;
+  }
+}
+
+#lobby.reply .exchange {
+  flex-direction: column;
+  align-items: stretch;
+}
+#lobby.reply .exchange canvas {
+  width: min(100%, 45dvh, 370px);
+  align-self: center;
+}
+#lobby.reply .exchange canvas.larger,
+.exchange canvas.larger {
+  width: min(100%, 74dvh);
+}
+#lobby.reply #codeOut {
+  height: 3.3em;
+}
+#lobby .importQR {
+  position: relative;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+}
+#lobby .importQR:focus-within {
+  outline: 2px solid var(--ice);
+}
+#lobby .importQR input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  height: 100%;
+  cursor: pointer;
+}
+#lobby .lane .lanBtn {
+  white-space: nowrap;
+  padding: 0.9em 0.68em;
+}
+#lobby .waiting:before {
+  content: '';
+  display: inline-block;
+  width: 0.82em;
+  height: 0.82em;
+  border: 2px solid #ffffff4d;
+  border-top-color: var(--ice);
+  border-radius: 50%;
+  margin: 0 0.55em -0.08em 0;
+  animation: rotate 0.8s linear infinite;
+}
+@keyframes rotate {
+  to {
+    transform: rotate(360deg);
+  }
+}
+#viewfinder {
+  position: relative;
+  background: #060822;
+  line-height: 0;
+}
+#viewfinder:after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  height: 85%;
+  max-width: 90%;
+  aspect-ratio: 1;
+  border: 2px solid #90ffeeaa;
+  box-shadow: 0 0 0 1px #05061c9c;
+}
+#lobby:has(#viewfinder) .exchange,
+#lobby:has(#viewfinder) #codeIn {
+  display: none;
+}
+#lobby #cam {
+  max-height: 42dvh;
+}
+#lobby #codeIn,
+#lobby #codeOut {
+  -webkit-user-select: text;
+}
+@media (max-width: 480px) {
+  #lobby .lane .lanBtn {
+    font-size: 0.82em;
+  }
+  #lobby #codeIn {
+    font-size: 16px;
   }
 }

@@ -1,7 +1,7 @@
 import * as T from './lib/three.module.min.js';
 import { texture, softLight } from './paint.js';
-import { mod, clamp } from './track.js';
-import { gap } from './race.js';
+import { clamp } from './track.js?v=2.1';
+import { gap, LAPS } from './race.js?v=2.1';
 
 const basic = (options) => new T.MeshBasicMaterial({ side: T.DoubleSide, ...options });
 function cubeTexture() {
@@ -120,8 +120,15 @@ export function createItems(scene) {
     }),
     30,
   );
-  boxes.frustumCulled = shadows.frustumCulled = false;
-  scene.add(boxes, shadows);
+  const chips = new T.InstancedMesh(
+    new T.OctahedronGeometry(1),
+    basic({ transparent: true, blending: T.AdditiveBlending, depthWrite: false }),
+    6 * 14,
+  );
+  const colors = [0xffaf39, 0xff427e, 0xfffbd5, 0x55eeff].map((c) => new T.Color(c));
+  for (let i = 0; i < chips.count; i++) chips.setColorAt(i, colors[i % colors.length]);
+  chips.frustumCulled = boxes.frustumCulled = shadows.frustumCulled = false;
+  scene.add(boxes, shadows, chips);
   const ringTexture = texture(256, 256, (c) => {
     c.fillStyle = '#9f3af773';
     c.beginPath();
@@ -177,15 +184,39 @@ export function createItems(scene) {
   const flat = new T.Matrix4().makeRotationX(-Math.PI / 2),
     spin = new T.Matrix4();
   const walls = [];
-  return (r) => {
+  return (r, particles) => {
     const { track, player: b, time } = r;
-    let n = 0;
+    let n = 0,
+      shards = 0;
     for (const [i, g] of track.boxes.entries()) {
       const delta = gap(g.d, b.d, track.length);
       const lap = Math.round((b.d + delta - g.d) / track.length);
-      if (delta < -62 || delta > 235 || lap < 0 || lap >= 3 || b.lastGate === lap * track.boxes.length + i)
-        continue;
-      for (const x of g.lanes) {
+      if (delta < -62 || delta > 235 || lap < 0 || lap >= LAPS) continue;
+      const taken = r.taken[lap * track.boxes.length + i];
+      for (const [j, x] of g.lanes.entries()) {
+        if (taken[j]) {
+          const age = (time - taken[j]) / 0.42;
+          if (particles && age >= 0 && age < 1) {
+            for (let s = 0; s < 14; s++) {
+              const a = s * 2.4 + x;
+              const radius = 0.6 + age * (4 + (s % 4));
+              const pos = track.point(
+                g.d + age * (5 + (s % 3)),
+                x + Math.cos(a) * radius,
+                1.45 + age * (5 + Math.sin(a) * 5) - 5 * age * age,
+              );
+              chips.setMatrixAt(
+                shards++,
+                m.compose(
+                  pos,
+                  q.setFromEuler(rot.set(a + age * 7, s + age * 9, a)),
+                  v.set(0.09, 0.29, 0.12).multiplyScalar(1 - age),
+                ),
+              );
+            }
+          }
+          continue;
+        }
         shadows.setMatrixAt(n, floor(g.d, x, track));
         const pos = track.point(g.d, x, 1.56 + 0.21 * Math.sin(time * 3 + x));
         boxes.setMatrixAt(
@@ -195,6 +226,7 @@ export function createItems(scene) {
       }
     }
     boxes.count = shadows.count = n;
+    chips.count = shards;
     traps.count = r.traps.length;
     waves.count = r.pulses.length;
     r.traps.forEach((t, i) =>
@@ -206,7 +238,7 @@ export function createItems(scene) {
       waves.setMatrixAt(i, floor(p.d, p.x, track, 0.74).scale(v.setScalar(scale)));
       waves.material.opacity = k;
     });
-    for (const obj of [boxes, shadows, traps, waves]) obj.instanceMatrix.needsUpdate = true;
+    for (const obj of [boxes, shadows, chips, traps, waves]) obj.instanceMatrix.needsUpdate = true;
     while (walls.length < r.walls.length) walls.push(wall(scene));
     walls.forEach((update, i) => update(r.walls[i], r));
   };

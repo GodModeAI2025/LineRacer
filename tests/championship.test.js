@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createTrack, HALF } from '../docs/track.js';
-import { createRace, step, wallAt, altitude, abilities, STEP } from '../docs/race.js';
+import { createRace, step, wallAt, altitude, abilities, STEP, DRAW_TIME } from '../docs/race.js';
 import { fresh, award, standings, validCareer, POINTS } from '../docs/career.js';
 
 test('Level number deterministically generates distinct closed, traversable layouts', () => {
@@ -69,6 +69,12 @@ test('Gate awards once per rider per pass and does not replace a held item', () 
   advance(r, 2);
   assert.equal(a.item, 'barrier');
   assert.equal(b.item, 'barrier');
+  advance(r, Math.floor(DRAW_TIME / STEP) - 5, { use: true, gas: true });
+  assert.equal(a.used, 0);
+  assert.ok(a.pickup > 0);
+  advance(r, 8);
+  assert.equal(a.pickup, 0);
+  assert.equal(a.events.filter((e) => e === 'reveal').length, 1);
   advance(r, 1, { use: true });
   assert.equal(a.item, '');
   assert.equal(a.used, 1);
@@ -88,10 +94,40 @@ test('Consumable bag deals every ability, and E cannot deploy twice', () => {
     a.active = '';
     advance(r, 1);
     seen.push(a.item);
+    advance(r, Math.ceil(DRAW_TIME / STEP) + 1);
     advance(r, 2, { use: true });
   }
   assert.deepEqual(seen.sort(), Object.keys(abilities).sort());
   assert.equal(a.used, seen.length);
+});
+test('A specific box disappears for all riders until the next lap, leaving the other lanes untouched', () => {
+  const { r, a, b } = isolated();
+  const gate = r.track.boxes[0];
+  a.d = gate.d - 1;
+  a.x = gate.lanes[1];
+  b.d = a.d - 11;
+  b.x = a.x;
+  advance(r, 27);
+  assert.equal(a.items, 1);
+  assert.equal(b.items, 0);
+  assert.deepEqual(r.taken[0].map(Boolean), [false, true, false, false, false, false]);
+  b.d = gate.d - 1;
+  b.x = gate.lanes[2];
+  advance(r, 1);
+  assert.equal(b.items, 1);
+  assert.ok(r.taken[0][2]);
+  b.d = r.track.length + gate.d - 1;
+  b.x = gate.lanes[1];
+  b.item = '';
+  b.pickup = 0;
+  advance(r, 1);
+  assert.equal(b.items, 2);
+  assert.ok(r.taken[r.track.boxes.length][1]);
+  assert.ok(
+    createRace(1, r.track)
+      .taken.flat()
+      .every((t) => !t),
+  );
 });
 test('Bike collisions separate both bodies, reduce speed, rebound and honor a shield', () => {
   const { r, a, b } = isolated();
