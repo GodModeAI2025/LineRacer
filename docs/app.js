@@ -2,6 +2,7 @@ import {
   createRace,
   step,
   STEP,
+  DRAW_TIME,
   SHIELD_TIME,
   RECHARGE,
   formatTime,
@@ -9,19 +10,19 @@ import {
   riders,
   abilities,
   paceBoost,
-} from './race.js';
-import { createTrack, clamp } from './track.js';
+} from './race.js?v=2.1';
+import { createTrack, clamp, mod } from './track.js?v=2.1';
 import { loadCareer, saveCareer, fresh, standings, POINTS, award } from './career.js';
-import { Sound } from './audio.js';
-import { World } from './world.js';
-import { snapshot, readFrame } from './network.js';
-import { showLobby, openRoom, hideLobby, leaveLobby, backToRoom } from './lobby.js';
+import { Sound } from './audio.js?v=2.1';
+import { World } from './world.js?v=2.1';
+import { snapshot, readFrame } from './network.js?v=2.1';
+import { showLobby, openRoom, hideLobby, leaveLobby, backToRoom } from './lobby.js?v=2.1';
 
 const $ = (id) => document.getElementById(id);
 const menu = $('menu'),
   choices = $('choices'),
   panel = $('panel');
-const config = { music: 50, fx: 65, difficulty: 1, particles: 1 };
+const config = { music: 50, fx: 65, difficulty: 1, particles: 1, mirror: true };
 const difficulties = ['Leicht', 'Normal', 'Profi'];
 const sound = new Sound(config),
   keys = new Set(),
@@ -170,6 +171,7 @@ function results() {
   );
 }
 function home() {
+  $('loading').hidden = true;
   clearTimeout(waitTimer);
   leaveLobby();
   session = null;
@@ -239,7 +241,7 @@ function show(next, index = 0) {
         row('Lenken', key('A') + key('D') + '<i>oder</i>' + arrow(270) + arrow(90)) +
         row('Item einsetzen', key('E') + '<i>oder</i>' + key('Shift')) +
         row('Schild', key('Leertaste')) +
-        row('Pause / Rückspiegel', key('Esc') + key('Q')) +
+        row('Pause / Spiegel an oder aus', key('Esc') + key('Q')) +
         row('Ton / Vollbild', key('M') + key('F')) +
         '<p>Türkise Pfeile geben dir Tempo. Der Schild schützt dich 3 Sekunden und lädt in 9 Sekunden nach. Mit Touch gibst du automatisch Gas.</p>';
       actions = [action('loot', 'Fähigkeiten', () => show('powers')), action('back', 'Zurück', back)];
@@ -261,7 +263,7 @@ function show(next, index = 0) {
               '</div></div>',
           )
           .join('') +
-        '<p>Fahre durch eine Box. Du kannst ein Item aufbewahren. Nutze den Schild, um eine Lichtmauer zu durchbrechen.</p>';
+        '<p>Jede Blitzbox gibt es nur einmal pro Runde. Sobald das Symbol einrastet, ist dein Item bereit. Der Schild durchbricht Lichtmauern.</p>';
       actions = [action('back', 'Zurück', back)];
       break;
     case 'settings':
@@ -414,6 +416,10 @@ for (const button of $('touch').querySelectorAll('button')) {
 window.addEventListener('keyup', (e) => keys.delete(e.code));
 window.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.altKey || e.metaKey || $('lobby').open) return;
+  if (!$('loading').hidden) {
+    if (state === 'loading' || driving()) keys.add(e.code);
+    return;
+  }
   sound.unlock();
   const k = e.code;
   if (k === 'Tab' || (k === 'Enter' && document.activeElement?.tagName === 'A')) return;
@@ -430,6 +436,10 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (driving()) {
+    if (k === 'KeyQ') {
+      config.mirror = !config.mirror;
+      return;
+    }
     keys.add(k);
     if (k === 'Space' && countdown <= 0) shieldRequest = true;
     if (['KeyE', 'ShiftLeft', 'ShiftRight'].includes(k) && countdown <= 0) itemRequest = true;
@@ -455,42 +465,56 @@ function count(value) {
   $('count').classList.add('pop');
   sound.cue(value ? 'tick' : 'go');
 }
-function prepare(level, names, difficulty, slot = 0) {
+async function prepare(level, names, difficulty, slot = 0) {
+  state = 'loading';
+  started = false;
+  resetKeys();
+  menu.hidden = true;
+  $('hud').hidden = true;
+  $('loading').hidden = false;
+  $('loadText').textContent = 'Level ' + level + ' · Strecke wird aufgebaut …';
+  const pending = session;
+  // Give the browser a paint before generating meshes and compiling shaders.
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  if (state !== 'loading' || session !== pending) return false;
   try {
     world ??= new World($('scene'));
     if (track.level !== level) track = createTrack(level);
     world.reset(track);
+    race = createRace(difficulty, track, names, crypto.getRandomValues(new Uint32Array(1))[0]);
+    race.player = race.bikes[slot];
+    race.events = race.player.events;
+    race.place = race.player.place;
+    countdown = 3;
+    carry = 0;
+    alertTime = 0;
+    streamTime = 0;
+    lastMask = -1;
+    started = !session;
+    $('alert').textContent = '';
+    $('arrival').hidden = true;
+    $('hud').style.setProperty('--bike', hex(race.player.color));
+    resume(false);
+    world.draw(race, 0, config.particles, config.mirror);
+    refresh(config.mirror);
   } catch (err) {
     console.error(err);
     home();
     toast('3D-Grafik nicht verfügbar. Bitte WebGL 2 aktivieren.', 5000);
     return false;
   }
-  race = createRace(difficulty, track, names, crypto.getRandomValues(new Uint32Array(1))[0]);
-  race.player = race.bikes[slot];
-  race.events = race.player.events;
-  race.place = race.player.place;
-  countdown = 3;
-  carry = 0;
-  alertTime = 0;
-  streamTime = 0;
-  lastMask = -1;
-  started = !session;
-  $('alert').textContent = '';
-  $('arrival').hidden = true;
-  $('hud').style.setProperty('--bike', hex(race.player.color));
-  resume(false);
-  world.draw(race, 0, config.particles);
-  refresh();
   if (session) {
     $('count').classList.remove('pop');
     $('count').textContent = '';
-    say('Synchronisiere …', 1);
-  } else count(3);
+    $('loadText').textContent = 'Warte auf die anderen Fahrer …';
+  } else {
+    $('loading').hidden = true;
+    count(3);
+  }
   previous = performance.now();
   return true;
 }
-function start(lan = null) {
+async function start(lan = null) {
   session = lan;
   if (!lan) return prepare(career.level, ['Du'], config.difficulty);
   lan.cancel();
@@ -498,7 +522,7 @@ function start(lan = null) {
   ready.clear();
   clearTimeout(waitTimer);
   lan.broadcast(lan.info({ type: 'start', difficulty: config.difficulty, career: lanScore }));
-  if (!prepare(lanScore.level, lan.names, config.difficulty)) return;
+  if (!(await prepare(lanScore.level, lan.names, config.difficulty))) return;
   waitTimer = setTimeout(() => {
     if (!started && session === lan) {
       for (const p of lan.peers.values()) if (!ready.has(p.seat)) lan.drop(p);
@@ -508,9 +532,10 @@ function start(lan = null) {
   begin();
 }
 function begin() {
-  if (!session?.host || started || ready.size < session.peers.size) return;
+  if (!session?.host || state === 'loading' || started || ready.size < session.peers.size) return;
   clearTimeout(waitTimer);
   started = true;
+  $('loading').hidden = true;
   previous = performance.now();
   $('alert').textContent = '';
   count(3);
@@ -522,7 +547,7 @@ function pause() {
   show('pause');
 }
 function resume(broadcast = true) {
-  resetKeys();
+  if (state !== 'loading') resetKeys();
   document.activeElement?.blur();
   state = 'race';
   menu.hidden = true;
@@ -577,14 +602,15 @@ const hooks = {
     toast('Verbindung zum Gastgeber beendet.', 3700);
   },
   drop: (id) => {
-    if (!session?.host || !race) return;
+    if (!session?.host) return;
+    ready.delete(id);
+    if (!race || state === 'loading') return;
     const b = race.bikes[id];
     b.human = false;
-    ready.delete(id);
     begin();
     toast(b.name + ' fährt mit KI weiter.');
   },
-  data: (msg, id) => {
+  data: async (msg, id) => {
     if (msg.type === 'ready') {
       if (session?.host) {
         ready.add(id);
@@ -597,13 +623,14 @@ const hooks = {
       session = openRoom();
       session.locked = true;
       lanScore = msg.career;
-      if (prepare(lanScore.level, session.names, msg.difficulty, session.slot))
+      if (await prepare(lanScore.level, session.names, msg.difficulty, session.slot))
         session.broadcast({ type: 'ready' });
       return;
     }
     if (!guest() || !race) return;
     if (msg.type === 'go') {
       started = true;
+      $('loading').hidden = true;
       $('alert').textContent = '';
       count(3);
       return;
@@ -683,9 +710,52 @@ function update(dt, now) {
   if (race.time > alertTime) $('alert').textContent = '';
   const b = race.player;
   sound.rev(b.finish ? 0 : b.v, gas, paceBoost(b));
-  const rear = !b.finish && (keys.has('KeyQ') || b.active === 'barrier');
+  const rear = config.mirror;
   world.draw(race, dt, config.particles, rear);
   refresh(rear);
+}
+const draws = Object.keys(abilities);
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const tiles = draws.map((id) => {
+  const tile = document.createElement('span');
+  tile.innerHTML = symbol(id);
+  tile.style.color = abilities[id].color;
+  $('reel').append(tile);
+  return tile;
+});
+let lastTick = -1;
+function spin(b) {
+  const draw = $('draw'),
+    rolling = b.pickup > 0;
+  const show = !!b.item && !b.finish && (rolling || b.itemAge < 0.72);
+  draw.hidden = !show;
+  $('hud').classList.toggle('drawing', show);
+  if (!show) {
+    lastTick = -1;
+    return b.item || b.active;
+  }
+
+  // Use race time for the reel, so it pauses and settles with the simulation.
+  const left = clamp(b.pickup / DRAW_TIME, 0, 1);
+  const turns = 12 * left ** 1.55;
+  const tick = Math.round(turns);
+  if (rolling && tick !== lastTick && tick > 0) sound.cue('roll');
+  lastTick = tick;
+  const target = draws.indexOf(b.item);
+  const selected = draws[(target + tick) % draws.length];
+  const offset = target + (reduceMotion.matches ? tick : turns);
+  draw.style.setProperty('--accent', abilities[selected].color);
+  draw.classList.toggle('landed', !rolling);
+  draw.style.opacity = rolling ? 1 : clamp((0.72 - b.itemAge) * 5, 0, 1);
+  for (const [i, tile] of tiles.entries()) {
+    const delta = mod(i - offset + 2.5, 5) - 2.5;
+    const distance = Math.abs(delta);
+    tile.style.opacity = clamp(1 - distance * 0.4, 0, 1) * (!rolling && distance > 0.5 ? 0.24 : 1);
+    tile.style.transform =
+      'translateX(' + delta * 110 + '%) scale(' + (1 - 0.19 * Math.min(2, distance)) + ')';
+  }
+  $('reward').textContent = rolling ? '' : abilities[b.item].name;
+  return selected;
 }
 function refresh(rear = false) {
   const b = race.player;
@@ -710,24 +780,37 @@ function refresh(rear = false) {
     $('arrival').textContent =
       (b.finish ? 'Im Ziel · ' : 'Zielschluss · ') + Math.max(0, Math.ceil(race.finishBy - race.time)) + ' s';
   }
-  const id = b.active || b.item,
+  const id = spin(b),
+    rolling = b.pickup > 0,
+    active = !!b.active && !b.item,
     ability = abilities[id],
     panel = $('item');
-  const tag = id + (b.active ? 'active' : '');
+  const tag = id + (rolling ? 'roll' : active ? 'active' : b.active ? 'queued' : '');
   if (panel.dataset.key !== tag) {
     panel.dataset.key = tag;
     panel.style.setProperty('--accent', ability?.color || '#e4e6f4');
     panel.querySelector('use').setAttribute('href', '#' + (id || 'loot'));
-    $('itemName').textContent = ability?.name || 'Item';
-    $('itemTip').textContent = b.active ? 'Aktiv' : b.item ? 'Einsetzen' : 'Box sammeln';
+    $('itemName').textContent = rolling ? 'Blitzbox' : ability?.name || 'Item';
+    $('itemTip').textContent = rolling
+      ? 'Wird geöffnet'
+      : active
+        ? 'Aktiv'
+        : b.item
+          ? b.active
+            ? 'Warten'
+            : 'Einsetzen'
+          : 'Box sammeln';
+    panel.classList.toggle('rolling', rolling);
     $('touch')
       .querySelector('[data-key="use"] use')
       .setAttribute('href', '#' + (id || 'loot'));
     $('touch').style.setProperty('--accent', ability?.color || '#e4e6f4');
   }
   panel.querySelector('i').style.transform =
-    'scaleX(' + (b.active ? b.timer / ability.duration : b.item ? 1 : 0) + ')';
-  panel.classList.toggle('picked', b.pickup > 0.23);
+    'scaleX(' +
+    (rolling ? 1 - b.pickup / DRAW_TIME : active ? b.timer / ability.duration : b.item ? 1 : 0) +
+    ')';
+  panel.classList.toggle('picked', !!b.item && !rolling && b.itemAge < 0.38);
   map($('map'), race.track, race);
 }
 function map(canvas, course, r) {
@@ -827,14 +910,16 @@ function frame(now) {
   overlay(now);
   requestAnimationFrame(frame);
 }
-window.addEventListener('resize', resize);
-resize();
-show('home');
-if (location.hash.startsWith('#join=')) {
-  const invite = location.hash.slice(6);
-  try {
-    history.replaceState(null, '', location.pathname + location.search);
-  } catch {}
-  showLobby(hooks, invite);
+export function init() {
+  window.addEventListener('resize', resize);
+  resize();
+  show('home');
+  if (location.hash.startsWith('#join=')) {
+    const invite = location.hash.slice(6);
+    try {
+      history.replaceState(null, '', location.pathname + location.search);
+    } catch {}
+    showLobby(hooks, invite);
+  }
+  requestAnimationFrame(frame);
 }
-requestAnimationFrame(frame);

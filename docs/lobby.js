@@ -1,14 +1,17 @@
-import { Room, safeName } from './network.js';
-import { qr, scan } from './lib/qr.js';
-import { riders, hex } from './race.js';
+import { Room, safeName } from './network.js?v=2.1';
+import { qr } from './lib/qr.js';
+import { makeScanner } from './scanner.js';
+import { riders, hex } from './race.js?v=2.1';
 
 const dialog = document.getElementById('lobby');
 const $ = (id) => document.getElementById(id);
 const button = (id, name, primary = false) =>
   '<button id="' + id + '" class="lanBtn ' + (primary ? 'primary' : '') + '">' + name + '</button>';
 const input =
-  '<textarea rows="2" id="codeIn" autocapitalize="off" autocomplete="off" spellcheck="false" aria-label="Verbindungscode" placeholder="Code hier einfügen"></textarea>';
-const scanBtn = button('scan', 'QR scannen');
+  '<textarea rows="2" id="codeIn" autocorrect="off" autocapitalize="off" autocomplete="off" spellcheck="false" aria-label="Verbindungscode" placeholder="Code hier einfügen"></textarea>';
+const scanBtn =
+  button('scan', 'QR scannen') +
+  '<label class="lanBtn importQR">QR-Bild<input type="file" id="imageFile" accept="image/*" aria-label="QR-Bild wählen"></label>';
 let room,
   camera,
   callbacks,
@@ -18,7 +21,8 @@ export const openRoom = () => room;
 function stopCamera() {
   camera?.getTracks().forEach((t) => t.stop());
   camera = null;
-  $('cam')?.remove();
+  $('viewfinder')?.remove();
+  if ($('scan')) $('scan').textContent = 'QR scannen';
 }
 export function hideLobby() {
   stopCamera();
@@ -29,14 +33,19 @@ export function leaveLobby() {
   room = null;
   hideLobby();
 }
-function message(text) {
-  if ($('roomStatus')) $('roomStatus').textContent = text;
+function message(text, waiting = false) {
+  const status = $('roomStatus');
+  if (!status) return;
+  status.textContent = text;
+  status.classList.toggle('waiting', waiting);
 }
 function shell(title, html, back) {
   stopCamera();
   screen = title;
+  dialog.onpaste = null;
+  dialog.classList.toggle('reply', title === 'Antwort teilen');
   dialog.innerHTML =
-    '<div class="eyebrow">LineRacer · WLAN</div><h2 id="roomTitle">' +
+    '<div class="eyebrow">LineRacer · WLAN · 2.1</div><h2 id="roomTitle">' +
     title +
     '</h2>' +
     html +
@@ -66,7 +75,7 @@ function showCode(data) {
   $('copy').onclick = async () => {
     try {
       await navigator.clipboard.writeText(data);
-      message('In die Zwischenablage kopiert.');
+      if (out.isConnected) $('copy').textContent = 'Kopiert ✓';
     } catch {
       out.select();
       message('Markierten Code mit der Kopierfunktion deines Geräts kopieren.');
@@ -83,69 +92,134 @@ function showCode(data) {
   }
   const n = code.getModuleCount();
   const c = display.getContext('2d');
-  display.width = display.height = (n + 8) * 5;
+  display.width = display.height = (n + 8) * 8;
   c.fillStyle = 'white';
   c.fillRect(0, 0, display.width, display.height);
   c.fillStyle = 'black';
   for (let y = 0; y < n; y++)
-    for (let x = 0; x < n; x++) if (code.isDark(y, x)) c.fillRect((x + 4) * 5, (y + 4) * 5, 5, 5);
+    for (let x = 0; x < n; x++) if (code.isDark(y, x)) c.fillRect((x + 4) * 8, (y + 4) * 8, 8, 8);
   display.onclick = () => display.classList.toggle('larger');
 }
 function reader(onCode) {
-  $('scan').onclick = async () => {
-    if (camera) {
-      stopCamera();
-      $('scan').textContent = 'QR scannen';
+  const target = $('codeIn'),
+    scanButton = $('scan');
+  const read = makeScanner();
+  const use = (text) => {
+    if (!target.isConnected || target.readOnly) return;
+    stopCamera();
+    target.value = text;
+    onCode();
+  };
+  const readFile = async (file) => {
+    stopCamera();
+    let img;
+    try {
+      img = await createImageBitmap(file);
+      for (let i = 0; i < 4; i++) {
+        const code = await read(img, i);
+        if (code) return use(code);
+      }
+      if (target.isConnected)
+        message('Kein QR-Code erkannt. Wähle einen Ausschnitt mit dem vollständigen Code.');
+    } catch {
+      if (target.isConnected) message('Dieses Bild lässt sich nicht lesen.');
+    } finally {
+      img?.close();
+    }
+  };
+  $('imageFile').onchange = (e) => {
+    const file = e.target.files[0];
+    if (file) readFile(file);
+    e.target.value = '';
+  };
+  // Only react to an explicit paste in this dialog. Never poll the clipboard.
+  dialog.onpaste = (e) => {
+    if (!target.isConnected || target.readOnly) return;
+    const image = e.clipboardData?.files[0];
+    if (image?.type.startsWith('image/')) {
+      e.preventDefault();
+      readFile(image);
       return;
     }
-    const target = $('codeIn');
+    const text = e.clipboardData?.getData('text/plain');
+    if ($('accept') && text) {
+      e.preventDefault();
+      use(text);
+    }
+  };
+  target.onkeydown = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      onCode();
+    }
+  };
+  scanButton.onclick = async () => {
+    if (camera) {
+      stopCamera();
+      message('Kamera aus. Du kannst einen Code einfügen.');
+      return;
+    }
+    scanButton.disabled = true;
+    message('Kamera wird geöffnet …', true);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' } },
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
         audio: false,
       });
-      if (!dialog.open || !target.isConnected) {
+      if (!dialog.open || !target.isConnected || target.readOnly) {
         stream.getTracks().forEach((t) => t.stop());
         return;
       }
       camera = stream;
-      $('scan').textContent = 'Kamera aus';
+      scanButton.textContent = 'Kamera aus';
+      const box = document.createElement('div');
+      box.id = 'viewfinder';
       const video = document.createElement('video');
       video.id = 'cam';
       video.muted = true;
       video.playsInline = true;
-      target.before(video);
+      video.autoplay = true;
+      box.append(video);
+      target.before(box);
       video.srcObject = stream;
       await video.play();
-      video.scrollIntoView({ block: 'nearest' });
-      const canvas = document.createElement('canvas'),
-        c = canvas.getContext('2d', { willReadFrequently: true });
-      const tick = () => {
+      if (camera !== stream) return;
+      box.scrollIntoView({ block: 'center' });
+      message(
+        'Halte den QR-Code ruhig und vollständig in die Mitte. Tippe auf dem anderen Gerät auf den Code, um ihn zu vergrößern.',
+      );
+      let frame = 0;
+      const tick = async () => {
         if (camera !== stream) return;
-        if (video.readyState >= 2) {
-          const n = Math.min(900, video.videoWidth, video.videoHeight);
-          canvas.width = canvas.height = n;
-          c.drawImage(video, (video.videoWidth - n) / 2, (video.videoHeight - n) / 2, n, n, 0, 0, n, n);
-          const code = scan(c.getImageData(0, 0, n, n).data, n, n, { inversionAttempts: 'dontInvert' });
-          if (code) {
-            stopCamera();
-            $('scan').textContent = 'QR scannen';
-            target.value = code.data;
-            onCode();
-            return;
+        if (video.readyState >= 2 && video.videoWidth) {
+          try {
+            const code = await read(video, frame++);
+            if (camera !== stream) return;
+            if (code) return use(code);
+            if (frame === 18)
+              message(
+                'Noch kein Code erkannt. Gehe näher heran oder füge mit ⌘V den Code oder ein Bildschirmfoto ein.',
+              );
+          } catch {
+            if (camera === stream) message('Bild nicht lesbar. Bitte Code einfügen oder QR-Bild wählen.');
           }
         }
-        setTimeout(tick, 180);
+        if (camera === stream) setTimeout(tick, 105);
       };
       tick();
     } catch {
-      stopCamera();
-      message('Kamera nicht verfügbar. Du kannst den Code einfügen.');
+      if (target.isConnected) {
+        stopCamera();
+        message('Kamera nicht verfügbar. Füge den Code ein oder wähle ein QR-Bild.');
+      }
+    } finally {
+      if (!target.readOnly) scanButton.disabled = false;
     }
   };
 }
 function link(host) {
   room = new Room(host, nick, {
+    progress: (text) => message(text, true),
     data: (data, id) => {
       if (data.type === 'lobby') {
         if (dialog.open) roster();
@@ -156,9 +230,23 @@ function link(host) {
     },
     change: (status, slot) => {
       if (status === 'failed') {
-        message(
-          'Keine Verbindung. Prüfe, ob beide Geräte im selben WLAN sind und einander erreichen dürfen.',
-        );
+        stopCamera();
+        if (host) {
+          message(
+            'Der Gast war nicht erreichbar. Beide Geräte müssen im selben WLAN sein und die Spielseite geöffnet lassen. Erstelle eine neue Einladung.',
+          );
+          if ($('accept')) {
+            $('accept').disabled = false;
+            $('accept').textContent = 'Neue Einladung';
+            $('accept').onclick = inviteGuest;
+          }
+        } else {
+          message(
+            'Die Verbindung ist abgelaufen. Lass dir eine neue Einladung geben und wähle erneut „Beitreten“.',
+          );
+          if ($('leave')) $('leave').textContent = '← Erneut beitreten';
+        }
+        $('roomStatus')?.scrollIntoView({ block: 'nearest' });
         return;
       }
       if (status === 'lost' && !room.host) {
@@ -210,10 +298,12 @@ export function showLobby(hooks, invite = '') {
     );
     $('codeIn').value = invite;
     const run = async () => {
+      if ($('answer').disabled) return;
+      stopCamera();
       const text = $('codeIn').value;
       const guest = link(false);
-      $('answer').disabled = true;
-      message('Erzeuge Antwort …');
+      $('answer').disabled = $('codeIn').readOnly = true;
+      message('Erzeuge Antwort …', true);
       try {
         const reply = await guest.join(text);
         if (guest !== room || guest.closed) return;
@@ -224,13 +314,13 @@ export function showLobby(hooks, invite = '') {
           start,
         );
         showCode(reply);
-        message('Warte auf den Gastgeber …');
+        message('Warte auf den Gastgeber …', true);
       } catch (e) {
         if (room === guest) {
           guest.close();
           room = null;
           message(e.message);
-          $('answer').disabled = false;
+          $('answer').disabled = $('codeIn').readOnly = false;
         }
       }
     };
@@ -278,6 +368,7 @@ function roster() {
     callbacks.start();
   };
   if (open === 1) message('Lade einen zweiten Fahrer ein.');
+  else message('Verbunden. Wähle „Rennen starten“ oder lade weitere Fahrer ein.');
   if (open < 6) $('invite').onclick = inviteGuest;
 }
 export function backToRoom() {
@@ -295,7 +386,7 @@ async function inviteGuest() {
     'Einladen',
     '<p>1. Teile die Einladung mit genau einem Gast. Beide Tabs müssen offen bleiben.</p>' +
       codeCard() +
-      '<p>2. Füge die Antwort des Gastes ein oder scanne sie.</p>' +
+      '<p>2. Antwort hier einfügen oder scannen. Die Verbindung startet automatisch.</p>' +
       input +
       '<div class="lane">' +
       button('accept', 'Verbinden', true) +
@@ -304,31 +395,50 @@ async function inviteGuest() {
     cancel,
   );
   $('leave').textContent = '← Zurück zum Startfeld';
-  $('accept').disabled = $('copy').disabled = $('scan').disabled = true;
-  message('Erzeuge Einladung …');
+  $('accept').disabled = $('copy').disabled = $('scan').disabled = $('imageFile').disabled = true;
+  message('Erzeuge Einladung …', true);
   try {
     const code = await host.invite();
     if (host !== room || !host.pending || screen !== 'Einladen') return;
     const base = location.protocol === 'https:' ? location.href.split('#')[0] + '#join=' : '';
     showCode(base + code);
-    $('accept').disabled = $('copy').disabled = $('scan').disabled = false;
+    $('accept').disabled = $('copy').disabled = $('scan').disabled = $('imageFile').disabled = false;
     message('Code nur mit Mitspielern teilen. Er enthält lokale Verbindungsdaten.');
+    const accept = $('accept'),
+      target = $('codeIn');
     const run = async () => {
+      if (accept.disabled || !target.isConnected || !host.pending) return;
+      stopCamera();
+      accept.disabled = target.readOnly = $('scan').disabled = $('imageFile').disabled = true;
+      accept.textContent = 'Verbinde …';
+      message('Prüfe Antwort …', true);
+      $('roomStatus').scrollIntoView({ block: 'nearest' });
       try {
-        $('accept').disabled = true;
-        message('Verbinde …');
-        await host.accept($('codeIn').value);
+        await host.accept(target.value);
+        if (target.isConnected && host.pending) message('Antwort erkannt. Suche den Gast im WLAN …', true);
       } catch (e) {
-        if ($('accept')) {
-          $('accept').disabled = false;
+        if (target.isConnected && host.pending) {
+          accept.disabled = target.readOnly = $('scan').disabled = $('imageFile').disabled = false;
+          accept.textContent = 'Verbinden';
           message(e.message);
+          target.select();
         }
       }
     };
-    $('accept').onclick = run;
+    accept.onclick = run;
+    target.oninput = () => {
+      if (target.value.trim().length > 24) run();
+    };
+    if (matchMedia('(pointer:fine)').matches) target.focus({ preventScroll: true });
     reader(run);
   } catch (e) {
-    if (host === room && screen === 'Einladen') message(e.message);
+    if (host === room && screen === 'Einladen') {
+      host.cancel();
+      message(e.message);
+      $('accept').textContent = 'Erneut versuchen';
+      $('accept').disabled = false;
+      $('accept').onclick = inviteGuest;
+    }
   }
 }
 window.addEventListener('pagehide', leaveLobby);

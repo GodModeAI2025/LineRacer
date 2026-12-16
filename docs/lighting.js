@@ -1,6 +1,6 @@
 import * as T from './lib/three.module.min.js';
 import { roadTexture, texture } from './paint.js';
-import { atmosphere } from './panorama.js';
+import { atmosphere } from './panorama.js?v=2.1';
 
 const val = (value) => ({ value });
 const target = () => new T.WebGLRenderTarget(1, 1);
@@ -23,6 +23,17 @@ export class Lighting {
     this.renderer = renderer;
     this.small = small;
     this.reflection = target();
+    this.rearView = target();
+    this.flip = pass(
+      { image: val(this.rearView.texture) },
+      `
+      varying vec2 v;
+      uniform sampler2D image;
+      void main(){
+        gl_FragColor=texture2D(image,vec2(1.-v.x,v.y));
+        #include <colorspace_fragment>
+      }`,
+    );
     this.mirror = new T.PerspectiveCamera();
     this.matrix = new T.Matrix4();
     this.plane = new T.Plane();
@@ -141,6 +152,8 @@ export class Lighting {
   resize(w, h) {
     const scale = this.small ? 0.36 : 0.52;
     this.reflection.setSize(Math.ceil(w * scale), Math.ceil(h * scale));
+    const width = Math.ceil(Math.min(w * 0.36, h * 0.44));
+    this.rearView.setSize(width, Math.ceil(width / 3.54));
     this.screen.setSize(w, h);
     this.halo.setSize(Math.ceil(w / 4), Math.ceil(h / 4));
     this.res.value.set(1 / w, 1 / h);

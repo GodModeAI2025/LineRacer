@@ -1,11 +1,13 @@
 import * as T from './lib/three.module.min.js';
 
 const loader = new T.TextureLoader();
-const maps = ['coast', 'midnight'].map((name) => {
-  const tex = loader.load('assets/' + name + '.webp');
-  tex.colorSpace = T.SRGBColorSpace;
-  return { value: tex };
-});
+const maps = await Promise.all(
+  ['coast', 'midnight'].map(async (name) => {
+    const tex = await loader.loadAsync('assets/' + name + '.webp');
+    tex.colorSpace = T.SRGBColorSpace;
+    return { value: tex };
+  }),
+);
 export function atmosphere() {
   const sky = new T.Mesh(
     new T.SphereGeometry(900, 36, 22),

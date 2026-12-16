@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Room, safeName, pack, unpack, snapshot, readFrame } from '../docs/network.js';
 import { createRace, step, STEP } from '../docs/race.js';
 import { fresh, award } from '../docs/career.js';
+import { qr, scan } from '../docs/lib/qr.js';
 
 const offer = {
   type: 'offer',
@@ -34,7 +35,55 @@ test('Reject damaged codes, extra seats, relays and requests for media', async (
     { ...offer, sdp: offer.sdp.replace('typ host', 'typ srflx') },
   ])
     await assert.rejects(unpack(await pack(data), 'offer'));
-  for (const raw of ['LRZ.invalid', 'X', 'A'.repeat(25000)]) await assert.rejects(unpack(raw, 'offer'));
+  for (const raw of ['LR2.invalid', 'X', 'A'.repeat(25000)]) await assert.rejects(unpack(raw, 'offer'));
+  await assert.rejects(unpack('LRZ.invalid', 'offer'), /neu laden/);
+});
+test('A compact response survives a QR round trip, line breaks and invisible paste characters', async () => {
+  const value = {
+    ...offer,
+    type: 'answer',
+    name: 'Gäste 2',
+    sdp:
+      offer.sdp +
+      'a=ice-options:trickle\r\na=setup:active\r\na=mid:0\r\na=sctp-port:5000\r\na=max-message-size:262144\r\n',
+  };
+  const data = await pack(value);
+  assert.ok(data.startsWith('LR2.'));
+  assert.ok(data.length < 210);
+  const symbol = qr(0, 'M');
+  symbol.addData(data);
+  symbol.make();
+  const n = symbol.getModuleCount(),
+    side = (n + 8) * 4;
+  const pixels = new Uint8ClampedArray(side * side * 4).fill(255);
+  for (let y = 0; y < n * 4; y++)
+    for (let x = 0; x < n * 4; x++) {
+      if (!symbol.isDark(y >> 2, x >> 2)) continue;
+      const offset = ((y + 16) * side + x + 16) * 4;
+      pixels.fill(0, offset, offset + 3);
+    }
+  const reply = scan(pixels, side, side).data;
+  assert.equal(reply, data);
+  assert.deepEqual(await unpack(reply.slice(0, 48) + '\u200B\n' + reply.slice(48), 'answer'), value);
+});
+test('Guests see the same missing boxes and the same remaining spin time as the host', () => {
+  const host = createRace(1, undefined, ['A', 'B']);
+  const guest = createRace(1, host.track, ['A', 'B']);
+  const bike = host.bikes[1];
+  bike.d = host.track.boxes[0].d - 1;
+  bike.x = host.track.boxes[0].lanes[4];
+  step(host, {}, STEP, [null, { gas: true }]);
+  const data = snapshot(host, 0, 1);
+  assert.equal(readFrame(guest, { ...data, taken: [] }, 1), false);
+  assert.equal(readFrame(guest, data, 1), true);
+  assert.ok(guest.taken[0][4] > 0);
+  assert.equal(guest.taken[0].filter(Boolean).length, 1);
+  assert.equal(guest.player.pickup, bike.pickup);
+  assert.equal(guest.player.item, bike.item);
+  for (let i = 0; i < 200; i++) step(host, {}, STEP, [null, { gas: true }]);
+  assert.ok(readFrame(guest, snapshot(host, 0, 2), 1));
+  assert.equal(guest.player.pickup, 0);
+  assert.ok(guest.player.itemAge > 0);
 });
 test('Guest snapshots preserve movement, wall samples and local perspective and ignore stale frames', () => {
   const host = createRace(1, undefined, ['A', 'B']);

@@ -235,6 +235,13 @@ export class Sound {
         blip(810, 162, 0.35, 0.31, 'triangle');
         break;
       case 'pickup':
+        this.hiss(b, t, 6200, 1600, 0.19, 0.28);
+        blip(415, 1245, 0.14, 0.12, 'triangle');
+        break;
+      case 'roll':
+        blip(1110, 730, 0.047, 0.085, 'triangle');
+        break;
+      case 'reveal':
         for (const [i, n] of [74, 81, 86].entries()) blip(note(n), note(n), 0.21, 0.2, 'triangle', i * 0.053);
         break;
       case 'barrier':

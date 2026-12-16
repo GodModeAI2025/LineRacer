@@ -1,4 +1,5 @@
-import { abilities } from './race.js';
+import { deflateSync, inflateSync } from './lib/deflate.js';
+import { abilities } from './race.js?v=2.1';
 import { validCareer } from './career.js';
 
 // A "room" lives exclusively inside the host browser. The invitation and
@@ -13,29 +14,43 @@ export const safeName = (s, fallback = 'Pilot') =>
 const token = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(8)), (v) => v.toString(16).padStart(2, '0')).join('');
 
-async function transform(bytes, stream) {
-  const reader = new Blob([bytes]).stream().pipeThrough(stream).getReader();
-  const result = [];
-  for (;;) {
-    const part = await reader.read();
-    if (part.done) break;
-    if (result.length + part.value.byteLength > 18000) {
-      await reader.cancel();
-      throw Error('Code zu groß.');
-    }
-    result.push(...part.value);
-  }
-  return new Uint8Array(result);
-}
+// Common WebRTC text is already known to both browsers. A fixed dictionary
+// shortens the QR without omitting or rewriting any browser-generated fields.
+const dictionary = new TextEncoder().encode(
+  JSON.stringify({
+    type: 'offer',
+    id: '',
+    seat: 1,
+    name: '',
+    sdp: [
+      'v=0',
+      'o=- 0 2 IN IP4 127.0.0.1',
+      's=-',
+      't=0 0',
+      'a=group:BUNDLE 0',
+      'a=extmap-allow-mixed',
+      'a=msid-semantic: WMS',
+      'm=application 9 UDP/DTLS/SCTP webrtc-datachannel',
+      'c=IN IP4 0.0.0.0',
+      'a=candidate:0 1 udp 0 host.local 0 typ host generation 0 network-cost 999',
+      'a=ice-ufrag:',
+      'a=ice-pwd:',
+      'a=ice-options:trickle',
+      'a=fingerprint:sha-256 ',
+      'a=setup:actpass',
+      'a=mid:0',
+      'a=sctp-port:5000',
+      'a=max-message-size:262144',
+      '',
+    ].join('\r\n'),
+  }) + '{"type":"answer","id":"a=setup:active',
+);
 export async function pack(value) {
-  let bytes = new TextEncoder().encode(JSON.stringify(value));
-  let head = 'LR1.';
-  if (typeof CompressionStream === 'function') {
-    bytes = await transform(bytes, new CompressionStream('deflate'));
-    head = 'LRZ.';
-  }
+  const raw = new TextEncoder().encode(JSON.stringify(value));
+  if (raw.length > 18000) throw Error('Code zu groß.');
+  const bytes = deflateSync(raw, { dictionary, level: 9 });
   return (
-    head +
+    'LR2.' +
     btoa(String.fromCharCode(...bytes))
       .replaceAll('+', '-')
       .replaceAll('/', '_')
@@ -44,15 +59,24 @@ export async function pack(value) {
 }
 export async function unpack(raw, type) {
   if (typeof raw !== 'string' || raw.length > 24000) throw Error('Ungültiger Code.');
-  const code = raw.trim().split('#join=').at(-1).replace(/\s/g, '');
-  if (!/^LR[Z1]\.[\w-]+$/.test(code)) throw Error('Bitte einen vollständigen LineRacer-Code einfügen.');
+  const code = raw
+    .trim()
+    .split('#join=')
+    .at(-1)
+    .replace(/[\s\u200B-\u200D\uFEFF]/gu, '');
+  if (/^LR[1Z]\./.test(code))
+    throw Error(
+      'Alter Code. Bitte LineRacer auf beiden Geräten neu laden und eine neue Einladung erstellen.',
+    );
+  if (!/^LR2\.[\w-]+$/.test(code)) throw Error('Bitte einen vollständigen LineRacer-Code einfügen.');
   let value;
   try {
-    let data = Uint8Array.from(atob(code.slice(4).replaceAll('-', '+').replaceAll('_', '/')), (x) =>
+    const bytes = Uint8Array.from(atob(code.slice(4).replaceAll('-', '+').replaceAll('_', '/')), (x) =>
       x.charCodeAt(0),
     );
-    if (code[2] === 'Z') data = await transform(data, new DecompressionStream('deflate'));
-    value = JSON.parse(new TextDecoder().decode(data));
+    const data = inflateSync(bytes, { dictionary, out: new Uint8Array(18001) });
+    if (data.length > 18000) throw Error();
+    value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data));
   } catch {
     throw Error('Der Code ist beschädigt. Bitte erneut kopieren.');
   }
@@ -79,23 +103,41 @@ export async function unpack(raw, type) {
   return value;
 }
 async function gather(pc, description) {
-  await pc.setLocalDescription(description);
-  if (pc.iceGatheringState !== 'complete') {
-    await new Promise((resolve) => {
-      const end = () => {
-        clearTimeout(timer);
-        pc.removeEventListener('icegatheringstatechange', check);
-        resolve();
-      };
-      const check = () => {
-        if (pc.iceGatheringState === 'complete' || pc.signalingState === 'closed') end();
-      };
-      const timer = setTimeout(end, 5500);
-      pc.addEventListener('icegatheringstatechange', check);
-      check();
-    });
+  // Some engines publish a local candidate event before it appears in the
+  // local description. Preserve both sources when collecting a single code.
+  const candidates = new Set();
+  const collect = ({ candidate }) => {
+    if (candidate && / typ host(?: |$)/.test(candidate.candidate)) candidates.add('a=' + candidate.candidate);
+  };
+  pc.addEventListener('icecandidate', collect);
+  try {
+    await pc.setLocalDescription(description);
+    if (pc.iceGatheringState !== 'complete') {
+      await new Promise((resolve) => {
+        const end = () => {
+          clearTimeout(timer);
+          pc.removeEventListener('icegatheringstatechange', check);
+          resolve();
+        };
+        const check = () => {
+          if (pc.iceGatheringState === 'complete' || pc.signalingState === 'closed') end();
+        };
+        const timer = setTimeout(end, 9000);
+        pc.addEventListener('icegatheringstatechange', check);
+        check();
+      });
+    }
+  } finally {
+    pc.removeEventListener('icecandidate', collect);
   }
-  const sdp = pc.localDescription?.sdp;
+  let sdp = pc.localDescription?.sdp;
+  if (sdp && !/^a=candidate:.* typ host/m.test(sdp) && candidates.size) {
+    const lines = sdp
+      .trimEnd()
+      .split(/\r?\n/)
+      .filter((line) => line !== 'a=end-of-candidates');
+    sdp = [...lines, ...candidates, ''].join('\r\n');
+  }
   if (!sdp || !/^a=candidate:.* typ host/m.test(sdp))
     throw Error('Keine lokale Verbindung verfügbar. WLAN und Browserfreigabe prüfen.');
   return sdp;
@@ -163,18 +205,24 @@ export class Room {
       if (this.host) {
         this.names[seat] = p.name || 'Gast ' + seat;
         this.broadcast(this.info());
-      }
+      } else send(channel, '{"type":"sync"}');
       this.hooks.change?.('open', seat);
     };
     channel.onopen = open;
     frames.onopen = open;
     channel.onclose = frames.onclose = () => this.drop(p);
-    pc.onconnectionstatechange = () => {
+    pc.oniceconnectionstatechange = pc.onconnectionstatechange = () => {
+      if (p.closed) return;
       clearTimeout(p.grace);
-      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') this.drop(p);
-      if (pc.connectionState === 'disconnected') p.grace = setTimeout(() => this.drop(p), 8000);
+      const state = pc.iceConnectionState;
+      if ([state, pc.connectionState].some((s) => s === 'failed' || s === 'closed')) return this.drop(p);
+      if (state === 'disconnected' || pc.connectionState === 'disconnected')
+        p.grace = setTimeout(() => this.drop(p), 8000);
+      if (!p.opened && this.host && p.pc.remoteDescription && ['connected', 'completed'].includes(state))
+        this.hooks.progress?.('Gerät gefunden. Öffne den Spielkanal …');
     };
     const read = (raw, isFrame) => {
+      if (!p.opened) open();
       if (p.closed || !p.opened || typeof raw !== 'string' || raw.length > (this.host ? 300 : 64000)) return;
       let v;
       try {
@@ -187,6 +235,7 @@ export class Room {
       if (v.type === 'ping') return;
       if (this.host) {
         if (isFrame) return;
+        if (v.type === 'sync' && !this.locked) return this.tell(seat, this.info());
         if (v.type === 'keys') {
           const mask = v.mask;
           if (!Number.isInteger(mask) || mask < 0 || mask > 63) return;
@@ -218,9 +267,12 @@ export class Room {
   }
   timeout(p) {
     clearTimeout(p.timer);
-    p.timer = setTimeout(() => {
-      if (!p.opened) this.drop(p);
-    }, 90000);
+    p.timer = setTimeout(
+      () => {
+        if (!p.opened) this.drop(p);
+      },
+      this.host ? 18000 : 120000,
+    );
   }
   async invite() {
     if (!this.host || this.locked || this.closed) throw Error('Kein offener Raum.');
@@ -267,7 +319,12 @@ export class Room {
     this.peers.delete(p.seat);
     this.names[p.seat] = null;
     this.inputs[p.seat] = null;
-    p.pc.close();
+    if (this.closed && p.opened) {
+      // Let WebKit flush the final leave/close message before tearing down DTLS.
+      p.channel.close();
+      p.frames.close();
+      setTimeout(() => p.pc.close(), 150);
+    } else p.pc.close();
     if (this.host && !this.locked && p.opened) this.broadcast(this.info());
     if (!quiet && !this.closed) this.hooks.change?.(p.opened ? 'lost' : 'failed', p.seat);
   }
@@ -320,6 +377,7 @@ const fields = [
   'used',
   'lastGate',
   'pickup',
+  'itemAge',
   'bumps',
 ];
 const q = (n) => Math.round(n * 1000) / 1000;
@@ -332,6 +390,7 @@ export function snapshot(r, countdown, serial) {
     t: q(r.time),
     left: q(countdown),
     until: q(r.finishBy),
+    taken: r.taken.map((row) => row.map(q)),
     riders: r.bikes.map((b) => [
       ...fields.map((k) => q(b[k])),
       keys.indexOf(b.item),
@@ -356,6 +415,12 @@ export function readFrame(r, data, slot) {
     data.serial <= (r.lastSerial ?? -1) ||
     r.finished ||
     !numeric([data.t, data.left, data.until], 3) ||
+    !Array.isArray(data.taken) ||
+    data.taken.length !== r.taken.length ||
+    !data.taken.every(
+      (row, i) =>
+        numeric(row, r.taken[i].length) && row.every((t) => t >= 0 && (t <= data.t || data.type === 'end')),
+    ) ||
     !Array.isArray(data.riders) ||
     data.riders.length !== 6 ||
     ![data.walls, data.traps, data.pulses].every((a) => Array.isArray(a) && a.length <= 24)
@@ -392,6 +457,7 @@ export function readFrame(r, data, slot) {
   r.lastSerial = data.serial;
   r.time = data.t;
   r.finishBy = data.until;
+  r.taken = data.taken;
   data.riders.forEach((v, i) => {
     const b = r.bikes[i];
     fields.forEach((field, k) => (b[field] = v[k]));

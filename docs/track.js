@@ -208,9 +208,8 @@ export function createTrack(level = 1) {
     pads.push({ d, x: lane * 5.7 });
     last = lane;
     if (i % 2 === 0) {
-      // One pickup per gate, per rider. No one can starve the trailing group.
-      const lanes =
-        i === 0 ? [-6.4, -3.2, 0, 3.2, 6.4] : random() < 0.5 ? [-6, -2, 2, 6] : [-7, -3.5, 0, 3.5, 7];
+      // The starting pack gets one lane per bike. Later rows are contested.
+      const lanes = i === 0 ? [-8, -5, -2, 1, 4, 7] : random() < 0.5 ? [-6, -2, 2, 6] : [-7, -3.5, 0, 3.5, 7];
       boxes.push({ d: i === 0 ? 54 : Math.round((i + 0.055) * stride), lanes });
     }
   }

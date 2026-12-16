@@ -11,10 +11,100 @@
     />
     <link rel="icon" href="assets/emblem.svg" />
     <link rel="preload" as="image" href="assets/lineracer.webp" />
-    <link rel="stylesheet" href="style.css" />
-    <script type="module" src="app.js"></script>
+    <style>
+      /* Available before the game modules, stylesheet, fonts and art arrive. */
+      #loading:not([hidden]) {
+        position: fixed;
+        inset: 0;
+        z-index: 20;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 1.35rem;
+        text-align: center;
+        color: #fff9ed;
+        font:
+          800 clamp(12px, 1vw, 20px) / 1.4 system-ui,
+          sans-serif;
+        background:
+          radial-gradient(ellipse at 60% 150%, #a72c53 0, transparent 52%),
+          linear-gradient(145deg, #060c1c 12%, #1e1637 68%, #180f2a);
+      }
+      #loading svg {
+        width: clamp(92px, 11vw, 168px);
+        height: auto;
+        stroke: none;
+        filter: drop-shadow(0 6px 23px #ff486c60);
+      }
+      #loading .runway {
+        width: min(65vw, 320px);
+        height: 5px;
+        transform: skewX(-19deg);
+        background: #faf0ff24;
+        overflow: hidden;
+      }
+      #loading .runway:before {
+        content: '';
+        display: block;
+        width: 52%;
+        height: 100%;
+        background: linear-gradient(
+          90deg,
+          transparent,
+          #ff4b78 39%,
+          #ffb367 78%,
+          transparent 78% 82%,
+          #65fbff 82% 92%,
+          transparent 92% 96%,
+          white 96%
+        );
+        animation: sweep 1.16s linear infinite;
+        will-change: transform;
+      }
+      @keyframes sweep {
+        from {
+          transform: translateX(-105%);
+        }
+        to {
+          transform: translateX(195%);
+        }
+      }
+      #loadText {
+        max-width: 85vw;
+        text-transform: uppercase;
+        letter-spacing: 0.14em;
+      }
+      #retry {
+        padding: 0.8em 1.4em;
+        background: transparent;
+        border: 1px solid currentColor;
+        font: inherit;
+        color: #70edff;
+        letter-spacing: 0.06em;
+        cursor: pointer;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #loading .runway:before {
+          width: 100%;
+          animation: none;
+        }
+      }
+    </style>
   </head>
   <body>
+    <div id="loading" role="status" aria-live="polite">
+      <svg viewBox="0 0 62 36" aria-label="LineRacer">
+        <path
+          fill="#ff5760"
+          d="M1 34 12 2h10l-8 23h18l-3 9zm18-12 7-20h29l5 7-4 12-9 4 5 9H40l-7-15h14l2-8H33l-4 11Z"
+        />
+      </svg>
+      <div class="runway"></div>
+      <span id="loadText">LineRacer lädt …</span>
+      <button id="retry" type="button" hidden>Erneut versuchen</button>
+    </div>
+    <link rel="stylesheet" id="gameStyle" href="style.css?v=2.1" />
+    <script type="module" src="boot.js?v=2.1"></script>
     <svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
       <symbol id="flag" viewBox="0 0 24 24">
         <path d="M4 21V4m0 1c5-5 10 5 17 0v11c-7 5-12-5-17 0" />
@@ -96,6 +186,10 @@
       </div>
       <div id="boost" hidden>Boost</div>
       <div id="mirror" hidden></div>
+      <div id="draw" hidden aria-hidden="true">
+        <div id="reel"></div>
+        <strong id="reward"></strong>
+      </div>
       <div id="item">
         <svg><use href="#loot" /></svg>
         <div><label id="itemName">Item</label><small id="itemTip">Box einsammeln</small></div>
@@ -119,7 +213,7 @@
         <svg><use href="#pause" /></svg>
       </button>
     </section>
-    <main id="menu">
+    <main id="menu" hidden>
       <header>
         <div class="brand"><img src="assets/emblem.svg" alt="" /> Light Cycle Racing</div>
         <div class="tools">
@@ -153,6 +247,12 @@
     </main>
     <dialog id="lobby" aria-labelledby="roomTitle"></dialog>
     <div id="toast" role="status"></div>
-    <noscript>Für dieses Spiel muss JavaScript aktiviert sein.</noscript>
+    <noscript
+      ><style>
+        #loading:not([hidden]) {
+          display: none;
+        }</style
+      >Für dieses Spiel muss JavaScript aktiviert sein.</noscript
+    >
   </body>
 </html>
