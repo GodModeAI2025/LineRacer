@@ -17,8 +17,8 @@ export const CHASE_ONLY = 1,
 
 // Bake all parts of one bike into just two coloured meshes.
 function model(color) {
-  const opaque = { p: [], n: [], c: [] },
-    bright = { p: [], n: [], c: [] };
+  const opaque = { p: [], n: [], c: [], indices: [] },
+    bright = { p: [], n: [], c: [], indices: [] };
   const normalMat = new T.Matrix3(),
     temp = new T.Vector3();
   function add(shape, col, pos, scale, rot = [0, 0, 0], glow = false) {
@@ -29,9 +29,13 @@ function model(color) {
     );
     normalMat.getNormalMatrix(m);
     const dst = glow ? bright : opaque,
-      tint = new T.Color(col);
-    for (let i = 0; i < (shape.index?.count ?? shape.attributes.position.count); i++) {
-      const j = shape.index ? shape.index.getX(i) : i;
+      tint = new T.Color(col),
+      offset = dst.p.length / 3,
+      count = shape.attributes.position.count;
+    // Keep shared vertices indexed when combining parts for the mobile GPU.
+    for (let i = 0; i < (shape.index?.count ?? count); i++)
+      dst.indices.push(offset + (shape.index ? shape.index.getX(i) : i));
+    for (let j = 0; j < count; j++) {
       temp.fromBufferAttribute(shape.attributes.position, j).applyMatrix4(m);
       dst.p.push(temp.x, temp.y, temp.z);
       temp.fromBufferAttribute(shape.attributes.normal, j).applyNormalMatrix(normalMat);
@@ -230,6 +234,7 @@ function model(color) {
   const group = new T.Group();
   for (const data of [opaque, bright]) {
     const g = new T.BufferGeometry();
+    g.setIndex(data.indices);
     for (const [name, arr] of [
       ['position', data.p],
       ['normal', data.n],

@@ -36,7 +36,9 @@ Der Solo-Spielstand mit Level, Punkten und Siegen bleibt im lokalen Speicher die
 1. **Gastgeber** öffnet **LAN-Rennen → Raum erstellen → Einladen**. Teile die Einladung per Link, kopiertem Code oder QR-Code mit genau einem Gast. Lass den Tab offen.
 2. **Gast** öffnet den Link und wählt **Beitreten**. Alternativ unter **LAN-Rennen → Beitreten** den Code einfügen oder scannen. **Antwort erzeugen** drücken und den Antwortcode zurückgeben.
 3. **Gastgeber** fügt die Antwort mit **⌘V** oder **Strg+V** im ursprünglichen Einladungsfenster ein. Die Verbindung startet automatisch. Alternativ den Antwort-QR-Code scannen oder ein Bildschirmfoto über **QR-Bild** einlesen. Für jeden weiteren Gast eine neue Einladung erzeugen.
-4. Sobald alle Namen im Startfeld stehen, wählt der Gastgeber **Rennen starten**. Die KI übernimmt freie Plätze. Der Gastgeber steuert die gemeinsame Pause und den Wechsel zum nächsten Level.
+4. Sobald alle Namen im Startfeld stehen, wählt der Gastgeber **Rennen starten**. Die KI übernimmt freie Plätze. Der gemeinsame Countdown beginnt, wenn jedes Gerät die Strecke aufgebaut und das erste Bild gezeichnet hat. Der Gastgeber steuert die gemeinsame Pause und den Wechsel zum nächsten Level.
+
+Beim ersten Start kann die Grafik auf dem iPhone länger laden. Auf dem Bildschirm des Gastgebers steht, auf wen das Spiel noch wartet. Lasst die Spielseite auf allen Geräten im Vordergrund. Mit **Zurück zum Startfeld** könnt ihr den Start abbrechen. Nach 60 Sekunden ohne gemeinsame Startbereitschaft kehrt ihr ins Startfeld zurück. Solange die Verbindung steht, könnt ihr dort ohne neue Einladung erneut starten. Bei einem Verbindungsverlust während des Ladens lädt der Gastgeber den betroffenen Gast neu ein.
 
 Wenn die Kamera den Code nicht erkennt, tippe ihn auf dem anderen Gerät zum Vergrößern an. Halte den ganzen Code samt weißem Rand im Bild. Verwende auf beiden Geräten dieselbe Version und nach einem Neuladen eine frische Einladung.
 

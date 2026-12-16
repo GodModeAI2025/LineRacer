@@ -13,6 +13,71 @@ const offer = {
   sdp: 'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=candidate:1 1 udp 998 room.local 4567 typ host\r\n',
 };
 
+function grid(...seats) {
+  const room = new Room(true, 'Host', {});
+  for (const seat of seats) room.peers.set(seat, { seat, seen: 1 });
+  return room;
+}
+
+test('A slow WebGL startup must not trigger the running-race heartbeat timeout', () => {
+  const room = grid(1);
+  const peer = room.peers.get(1);
+  room.startLoading(11);
+  assert.equal(room.silent(peer, peer.seen + 8500), false);
+  assert.equal(room.silent(peer, peer.seen + 32000), false);
+  room.finishLoading();
+  assert.equal(room.silent(peer, peer.seen + 100), false);
+  assert.equal(room.silent(peer, peer.seen + 7200), true);
+});
+
+test('The shared countdown needs the host and every original rider, in either order', () => {
+  const room = grid(1, 3);
+  room.startLoading(1);
+  assert.equal(room.confirmReady(1, 3), false);
+  assert.equal(room.confirmReady(1, 3), false);
+  assert.equal(room.confirmReady(1, 1), false);
+  assert.equal(room.confirmReady(1, 0), true);
+  room.finishLoading();
+  assert.equal(room.confirmReady(1, 1), false);
+  room.startLoading(2);
+  assert.equal(room.confirmReady(2, 0), false);
+  assert.equal(room.confirmReady(1, 1), false);
+  assert.equal(room.confirmReady(2, 3), false);
+  assert.equal(room.confirmReady(2, 1), true);
+});
+
+test('A disconnect during loading cannot silently start a solo or reduced LAN race', () => {
+  const room = grid(1, 2);
+  room.startLoading(1);
+  assert.equal(room.confirmReady(1, 1), false);
+  room.peers.delete(1);
+  assert.equal(room.confirmReady(1, 0), false);
+  assert.equal(room.confirmReady(1, 2), false);
+  const empty = grid();
+  empty.startLoading(7);
+  assert.equal(empty.confirmReady(7, 0), false);
+});
+
+test('A guest confirms its own seat once, and only for the current attempt', () => {
+  const guest = new Room(false, 'iPhone', {});
+  guest.slot = 3;
+  guest.peers.set(3, { seat: 3, seen: 1 });
+  guest.startLoading(4);
+  assert.equal(guest.confirmReady(3, 3), false);
+  assert.equal(guest.confirmReady(4, 0), false);
+  assert.equal(guest.confirmReady(4, 3), true);
+  assert.equal(guest.confirmReady(4, 3), false);
+});
+
+test('Mixed versions cannot enter a room with incompatible start messages', async () => {
+  const guest = new Room(false, 'iPhone', {});
+  await assert.rejects(guest.join(await pack(offer)), /Spielversionen/);
+  const room = grid();
+  room.pending = { seat: offer.seat, id: offer.id };
+  await assert.rejects(room.accept(await pack({ ...offer, type: 'answer' })), /Spielversionen/);
+  assert.equal(room.pending.id, offer.id);
+});
+
 test('Invitation links, copied text and replies retain their seat and session', async () => {
   const code = await pack(offer);
   assert.deepEqual(await unpack('https://example.test/LineRacer/#join=' + code, 'offer'), offer);

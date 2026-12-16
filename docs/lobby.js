@@ -1,9 +1,10 @@
-import { Room, safeName } from './network.js?v=2.1';
+import { Room, safeName } from './network.js?v=2.2';
 import { qr } from './lib/qr.js';
 import { makeScanner } from './scanner.js';
 import { riders, hex } from './race.js?v=2.1';
 
 const dialog = document.getElementById('lobby');
+const version = '2.2';
 const $ = (id) => document.getElementById(id);
 const button = (id, name, primary = false) =>
   '<button id="' + id + '" class="lanBtn ' + (primary ? 'primary' : '') + '">' + name + '</button>';
@@ -45,7 +46,9 @@ function shell(title, html, back) {
   dialog.onpaste = null;
   dialog.classList.toggle('reply', title === 'Antwort teilen');
   dialog.innerHTML =
-    '<div class="eyebrow">LineRacer · WLAN · 2.1</div><h2 id="roomTitle">' +
+    '<div class="eyebrow">LineRacer · WLAN · ' +
+    version +
+    '</div><h2 id="roomTitle">' +
     title +
     '</h2>' +
     html +
@@ -222,13 +225,13 @@ function link(host) {
     progress: (text) => message(text, true),
     data: (data, id) => {
       if (data.type === 'lobby') {
-        if (dialog.open) roster();
-        else callbacks.lobby();
+        if (dialog.open) roster(data.reason);
+        else callbacks.lobby(data.reason);
         return;
       }
       callbacks.data(data, id);
     },
-    change: (status, slot) => {
+    change: (status, slot, reason) => {
       if (status === 'failed') {
         stopCamera();
         if (host) {
@@ -251,7 +254,7 @@ function link(host) {
       }
       if (status === 'lost' && !room.host) {
         leaveLobby();
-        callbacks.lost();
+        callbacks.lost(reason);
         return;
       }
       if (dialog.open) roster();
@@ -260,7 +263,7 @@ function link(host) {
   });
   return room;
 }
-export function showLobby(hooks, invite = '') {
+export function showLobby(hooks, invite = '', notice = '') {
   callbacks = hooks;
   const start = () => {
     leaveLobby();
@@ -328,6 +331,7 @@ export function showLobby(hooks, invite = '') {
     reader(run);
   };
   start();
+  if (notice) message(notice);
   if (invite) {
     $('join').classList.add('primary');
     $('host').classList.remove('primary');
@@ -335,7 +339,14 @@ export function showLobby(hooks, invite = '') {
     message('Einladung erkannt. Wähle „Beitreten“.');
   }
 }
-function roster() {
+const notices = {
+  cancel: 'Start abgebrochen. Ihr könnt es im selben Raum noch einmal versuchen.',
+  timeout:
+    'Ein Gerät ist noch nicht bereit. Lasst LineRacer auf allen Geräten im Vordergrund und startet erneut.',
+  graphics: 'Ein Gerät konnte die Strecke nicht anzeigen. Prüft dort WebGL 2 und startet erneut.',
+  lost: 'Ein Fahrer hat die Verbindung verloren. Lade ihn vor dem Start erneut ein.',
+};
+function roster(reason) {
   const { host, names } = room;
   const open = names.filter(Boolean).length;
   const entries = names
@@ -361,20 +372,24 @@ function roster() {
         : '<p>Verbunden. Der Gastgeber startet das Rennen.</p>'),
     callbacks.home,
   );
+  const notice = typeof reason === 'string' && Object.hasOwn(notices, reason);
+  if (notice) message(notices[reason]);
   if (!host) return;
   $('launch').disabled = open < 2;
   $('launch').onclick = () => {
     hideLobby();
     callbacks.start();
   };
-  if (open === 1) message('Lade einen zweiten Fahrer ein.');
-  else message('Verbunden. Wähle „Rennen starten“ oder lade weitere Fahrer ein.');
+  if (!notice) {
+    if (open === 1) message('Lade einen zweiten Fahrer ein.');
+    else message('Verbunden. Wähle „Rennen starten“ oder lade weitere Fahrer ein.');
+  }
   if (open < 6) $('invite').onclick = inviteGuest;
 }
-export function backToRoom() {
+export function backToRoom(reason) {
   room.locked = false;
-  if (room.host) room.broadcast(room.info());
-  roster();
+  if (room.host) room.broadcast(room.info({ reason }));
+  roster(reason);
 }
 async function inviteGuest() {
   const host = room;
@@ -400,7 +415,8 @@ async function inviteGuest() {
   try {
     const code = await host.invite();
     if (host !== room || !host.pending || screen !== 'Einladen') return;
-    const base = location.protocol === 'https:' ? location.href.split('#')[0] + '#join=' : '';
+    const base =
+      location.protocol === 'https:' ? location.origin + location.pathname + '?v=' + version + '#join=' : '';
     showCode(base + code);
     $('accept').disabled = $('copy').disabled = $('scan').disabled = $('imageFile').disabled = false;
     message('Code nur mit Mitspielern teilen. Er enthält lokale Verbindungsdaten.');
