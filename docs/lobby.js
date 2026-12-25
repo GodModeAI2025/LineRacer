@@ -1,10 +1,11 @@
-import { Room, safeName } from './network.js?v=2.2';
+import { Room, safeName } from './network.js?v=2.3';
+import { extraServer } from './wire.js?v=2.3';
 import { qr } from './lib/qr.js';
 import { makeScanner } from './scanner.js';
 import { riders, hex } from './race.js?v=2.1';
 
 const dialog = document.getElementById('lobby');
-const version = '2.2';
+const version = '2.3';
 const $ = (id) => document.getElementById(id);
 const button = (id, name, primary = false) =>
   '<button id="' + id + '" class="lanBtn ' + (primary ? 'primary' : '') + '">' + name + '</button>';
@@ -46,7 +47,7 @@ function shell(title, html, back) {
   dialog.onpaste = null;
   dialog.classList.toggle('reply', title === 'Antwort teilen');
   dialog.innerHTML =
-    '<div class="eyebrow">LineRacer · WLAN · ' +
+    '<div class="eyebrow">LineRacer · Mehrspieler · ' +
     version +
     '</div><h2 id="roomTitle">' +
     title +
@@ -234,6 +235,15 @@ function link(host) {
     change: (status, slot, reason) => {
       if (status === 'failed') {
         stopCamera();
+        if (screen === 'Online einladen' || screen === 'Mitfahren' || screen === 'Link teilen') {
+          if ($('connect')) $('connect').disabled = false;
+          if (!host) {
+            room.close();
+            room = null;
+          }
+          message('Der Platz ist nicht erreichbar. Erzeugt einen neuen Link und prüft die Verbindung.');
+          return;
+        }
         if (host) {
           message(
             'Der Gast war nicht erreichbar. Beide Geräte müssen im selben WLAN sein und die Spielseite geöffnet lassen. Erstelle eine neue Einladung.',
@@ -257,8 +267,10 @@ function link(host) {
         callbacks.lost(reason);
         return;
       }
-      if (dialog.open) roster();
-      else callbacks.drop(slot);
+      if (dialog.open) {
+        if (status === 'lost' && room.pending) return message('Ein anderer Gast hat den Raum verlassen.');
+        roster();
+      } else callbacks.drop(slot);
     },
   });
   return room;
@@ -268,12 +280,12 @@ export function showLobby(hooks, invite = '', notice = '') {
   const start = () => {
     leaveLobby();
     shell(
-      'LAN-Rennen',
-      '<p>Bis zu sechs Fahrer im selben WLAN. Freie Plätze übernimmt die KI.</p>' +
+      'Mehrspieler',
+      '<p>Erstelle ein Rennen für bis zu sechs Fahrer. Du hast einen Einladungslink bekommen? Öffne ihn direkt auf deinem Gerät.</p>' +
         '<label for="nick">Dein Name</label><input id="nick" autocomplete="off" maxlength="14" placeholder="Pilot">' +
         '<div class="lane">' +
         button('host', 'Raum erstellen', true) +
-        button('join', 'Beitreten') +
+        button('join', 'WLAN-Code') +
         '</div>',
       leaveLobby,
     );
@@ -330,13 +342,17 @@ export function showLobby(hooks, invite = '', notice = '') {
     $('answer').onclick = run;
     reader(run);
   };
+  if (invite && typeof invite === 'object') {
+    leaveLobby();
+    return inviteOnline(invite);
+  }
   start();
   if (notice) message(notice);
   if (invite) {
     $('join').classList.add('primary');
     $('host').classList.remove('primary');
     $('join').focus();
-    message('Einladung erkannt. Wähle „Beitreten“.');
+    message('Einladung erkannt. Wähle „WLAN-Code“.');
   }
 }
 const notices = {
@@ -366,7 +382,9 @@ function roster(reason) {
     entries +
       (host
         ? '<div class="lane">' +
-          (open < 6 ? button('invite', 'Einladen', open === 1) : '') +
+          (open < 6
+            ? button('internet', 'Online einladen', open === 1) + button('invite', 'WLAN-Code')
+            : '') +
           button('launch', 'Rennen starten', open > 1) +
           '</div>'
         : '<p>Verbunden. Der Gastgeber startet das Rennen.</p>'),
@@ -384,12 +402,83 @@ function roster(reason) {
     if (open === 1) message('Lade einen zweiten Fahrer ein.');
     else message('Verbunden. Wähle „Rennen starten“ oder lade weitere Fahrer ein.');
   }
-  if (open < 6) $('invite').onclick = inviteGuest;
+  if (open < 6) {
+    $('invite').onclick = inviteGuest;
+    $('internet').onclick = () => inviteOnline(null);
+  }
 }
 export function backToRoom(reason) {
   room.locked = false;
   if (room.host) room.broadcast(room.info({ reason }));
   roster(reason);
+}
+function inviteOnline(invite) {
+  const guest = Boolean(invite);
+  const cancel = () => {
+    if (guest) return leaveLobby();
+    room.cancel();
+    roster();
+  };
+  shell(
+    guest ? 'Mitfahren' : 'Online einladen',
+    '<p>' +
+      (guest
+        ? 'Du hast eine Einladung zu einem Rennen erhalten. '
+        : 'Erzeuge für jeden Gast einen eigenen Link. ') +
+      'Nach deiner Bestätigung helfen PeerJS Cloud und Google STUN beim Verbindungsaufbau. Sie sehen Verbindungsdaten. Die andere Seite kann deine IP-Adresse sehen.</p>' +
+      (guest
+        ? '<label for="nick">Dein Name</label><input id="nick" autocomplete="off" maxlength="14" placeholder="Gast">'
+        : '') +
+      '<details><summary>Eigener TURN-Server, falls nötig</summary>' +
+      '<p>Nur für diese Verbindung. Zugangsdaten auf jedem Gerät selbst eingeben.</p>' +
+      '<label>Adresse<input id="turnURL" placeholder="turns:server.example:5349" autocomplete="off"></label>' +
+      '<label>Benutzername<input id="turnUser" autocomplete="off"></label>' +
+      '<label>Passwort<input id="turnPass" type="password" autocomplete="off"></label></details>' +
+      '<div class="lane">' +
+      button('connect', guest ? 'Beitreten' : 'Link erstellen', true) +
+      '</div>',
+    cancel,
+  );
+  if (guest) $('nick').value = nick;
+  const connect = $('connect');
+  connect.onclick = async () => {
+    if (connect.disabled) return;
+    let turn;
+    try {
+      turn = extraServer($('turnURL').value.trim(), $('turnUser').value, $('turnPass').value);
+    } catch (e) {
+      return message(e.message);
+    }
+    $('turnPass').value = '';
+    if (guest) {
+      nick = safeName($('nick').value, 'Gast');
+      link(false);
+    }
+    const current = room;
+    connect.disabled = true;
+    message('Verbindung wird vorbereitet …', true);
+    try {
+      await current.online(invite, turn, (hash) => {
+        if (current !== room || !connect.isConnected) return;
+        shell(
+          'Link teilen',
+          '<p>Schicke den Link privat an einen Gast. Wer ihn zuerst öffnet und beitritt, kann diesen Platz belegen. Lass dieses Fenster offen.</p>' +
+            codeCard(),
+          cancel,
+        );
+        showCode(location.origin + location.pathname + '?v=' + version + hash);
+        message('Warte auf den Gast …', true);
+      });
+    } catch (e) {
+      if (current !== room || !connect.isConnected) return;
+      if (guest) {
+        current.close();
+        room = null;
+      }
+      message(e.message);
+      connect.disabled = false;
+    }
+  };
 }
 async function inviteGuest() {
   const host = room;

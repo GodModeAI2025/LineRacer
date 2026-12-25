@@ -1,6 +1,6 @@
 {
   "name": "lineracer",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "type": "module",
   "private": true,
   "description": "LineRacer – Endlose 3D-Rennmeisterschaft für sechs Light-Cycles",
@@ -9,6 +9,12 @@
   },
   "scripts": {
     "start": "node server.mjs",
-    "test": "node --test"
+    "test": "node --test",
+    "test:bild": "node tools/line.cjs",
+    "test:online": "node tools/line-pair.cjs online",
+    "test:wlan": "node tools/line-pair.cjs wlan"
+  },
+  "devDependencies": {
+    "playwright": "1.66.1"
   }
 }

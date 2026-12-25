@@ -71,7 +71,7 @@ export class Lighting {
         float edge=smoothstep(.2,.65,length(dir*vec2(1.,.75)));
         vec3 c=texture2D(image,v).rgb;
         if(motion>.1&&edge>.05){
-          vec2 stride=dir*motion*edge*.007;
+          vec2 stride=dir*motion*edge*.0052;
           c=(c*3.+texture2D(image,v-stride).rgb+texture2D(image,v-2.*stride).rgb+texture2D(image,v-3.*stride).rgb)*.16667;
         }
         vec3 shine=vec3(0.);
@@ -82,7 +82,7 @@ export class Lighting {
           shine+=texture2D(light,v+d*16.).rgb*.021;
           shine+=texture2D(light,v+d*vec2(32.,2.)).rgb*.009;
         }
-        c+=shine*.68;
+        c+=shine*.53;
         c=mix(vec3(dot(c,vec3(.21,.72,.07))),c,1.08);
         c*=1.02-.23*edge;
         gl_FragColor=vec4(c,1.);
@@ -139,8 +139,8 @@ export class Lighting {
             lit+=.1*(texture2D(mirror,uv+off).rgb+texture2D(mirror,uv-off).rgb);
           }
           float dist=abs(coord.x-.5)*2.;
-          float v=(.16+.2*wet.r+.095*dist+g.z*.17)*reflectionStrength;
-          v*=1.-smoothstep(24.,85.,depth);
+          float v=(.11+.22*wet.r+.072*dist+g.z*.13)*reflectionStrength;
+          v*=mix(.57,1.,smoothstep(4.,14.,depth))*(1.-smoothstep(24.,85.,depth));
           vec3 color=base*vec3(.61,.72,.86)+lit*v;
           color+=vec3(.093,.012,.036)*pow(dist,6.);
           color=mix(color,vec3(.125,.076,.16),smoothstep(30.,365.,depth));

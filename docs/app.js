@@ -14,9 +14,9 @@ import {
 import { createTrack, clamp, mod } from './track.js?v=2.1';
 import { loadCareer, saveCareer, fresh, standings, POINTS, award } from './career.js';
 import { Sound } from './audio.js?v=2.1';
-import { World } from './world.js?v=2.2';
-import { snapshot, readFrame, START_WAIT } from './network.js?v=2.2';
-import { showLobby, openRoom, hideLobby, leaveLobby, backToRoom } from './lobby.js?v=2.2';
+import { World } from './world.js?v=2.3';
+import { snapshot, readFrame, START_WAIT, onlineSlot } from './network.js?v=2.3';
+import { showLobby, openRoom, hideLobby, leaveLobby, backToRoom } from './lobby.js?v=2.3';
 
 const $ = (id) => document.getElementById(id);
 const menu = $('menu'),
@@ -226,7 +226,7 @@ function show(next, index = 0) {
         action('flag', career.level > 1 ? 'Level ' + career.level + ' starten' : 'Rennen starten', () =>
           start(),
         ),
-        action('lan', 'LAN-Rennen', () => showLobby(hooks)),
+        action('lan', 'Mehrspieler', () => showLobby(hooks)),
         action('cup', 'Meisterschaft', section('ranking')),
         action('keys', 'Steuerung', section('controls')),
         action('gear', 'Einstellungen', section('settings')),
@@ -279,13 +279,13 @@ function show(next, index = 0) {
       break;
     case 'ranking':
       panel.innerHTML =
-        heading(session ? 'LAN-Serie' : 'Nach ' + (career.level - 1) + ' Rennen', 'Meisterschaft') +
+        heading(session ? 'Mehrspieler-Serie' : 'Nach ' + (career.level - 1) + ' Rennen', 'Meisterschaft') +
         raceTable(true) +
         '<p>Punkte für Platz 1 bis 6 · ' +
         POINTS.join(' / ') +
         '. Bei Gleichstand zählen Siege. ' +
         (session
-          ? 'Die LAN-Serie gilt für diesen Raum.'
+          ? 'Die Mehrspieler-Serie gilt für diesen Raum.'
           : 'Die Serie läuft ohne letztes Level. Der Spielstand bleibt in diesem Browser.') +
         '</p>';
       actions = [action('back', 'Zurück', back)];
@@ -293,7 +293,7 @@ function show(next, index = 0) {
     case 'pause':
       panel.innerHTML = heading(
         race.track.name + ' · Runde ' + race.lap + ' / 3',
-        guest() ? (race.hostPaused ? 'Host pausiert' : 'LAN-Menü') : 'Pause',
+        guest() ? (race.hostPaused ? 'Host pausiert' : 'Rennmenü') : 'Pause',
       );
       if (guest() && !race.hostPaused) panel.innerHTML += '<p>Das Rennen läuft weiter.</p>';
       actions = guest()
@@ -408,7 +408,7 @@ for (const button of $('touch').querySelectorAll('button')) {
   });
   const up = (e) => {
     touch.delete(e.pointerId);
-    button.classList.remove('held');
+    if (![...touch.values()].includes(button.dataset.key)) button.classList.remove('held');
   };
   for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(ev, up);
 }
@@ -793,8 +793,24 @@ function spin(b) {
   $('reward').textContent = rolling ? '' : abilities[b.item].name;
   return selected;
 }
+function nextBend(b) {
+  // Look up the generated route, including the start of the next lap.
+  const limit = Math.min(race.finishLine - b.d, b.v * 1.65);
+  for (let gap = 0; gap < limit; gap += 5) {
+    const curve = race.track.at(b.d + gap).curve;
+    if (Math.abs(curve) < 0.0054) continue;
+    const turn = curve > 0 ? 'Rechts' : 'Links';
+    return gap > 5 ? turn + ' · ' + gap + ' m' : turn;
+  }
+  return '';
+}
 function refresh(rear = false) {
   const b = race.player;
+  const bend = $('bend');
+  const cue = nextBend(b);
+  bend.hidden = !cue;
+  if (bend.textContent !== cue) bend.textContent = cue;
+  bend.classList.toggle('left', cue.startsWith('Links'));
   $('place').textContent = race.place;
   $('lap').textContent = race.lap;
   $('timer').textContent = formatTime(b.finish || race.time);
@@ -950,12 +966,14 @@ export function init() {
   window.addEventListener('resize', resize);
   resize();
   show('home');
-  if (location.hash.startsWith('#join=')) {
-    const invite = location.hash.slice(6);
+  if (location.hash.startsWith('#join=') || location.hash.startsWith('#online=')) {
+    const online = location.hash.startsWith('#online=');
+    const invite = online ? onlineSlot(location.hash) : location.hash.slice(6);
     try {
       history.replaceState(null, '', location.pathname + location.search);
     } catch {}
-    showLobby(hooks, invite);
+    if (online && !invite) toast('Unvollständige Einladung. Lass dir einen neuen Link schicken.', 4800);
+    else showLobby(hooks, invite);
   }
   requestAnimationFrame(frame);
 }

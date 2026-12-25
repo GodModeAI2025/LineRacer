@@ -333,10 +333,10 @@ export function makeBike(scene, color) {
   frame.add(body);
   scene.add(frame);
   const lamp = flare(body, color, 0, 1.106, 1.339, 1.48, 0.57, 0.85);
-  flare(body, color, 0, 0.49, 1.46, 1.27, 1.1, 0.33);
+  flare(body, color, 0, 0.49, 1.46, 1.14, 0.98, 0.22);
   for (const [w, l, c, y, o] of [
-    [2.55, 5, 0x000000, 0.026, 0.97],
-    [2.5, 4.6, color, 0.036, 0.36],
+    [2.71, 5.5, 0x000000, 0.026, 1],
+    [2.38, 4.3, color, 0.036, 0.22],
   ]) {
     const mat = new T.MeshBasicMaterial({
       map: light,
@@ -368,8 +368,8 @@ export function makeBike(scene, color) {
   shield.position.y = 0.95;
   frame.add(shield);
   const ribbons = [
-    ribbon(scene, color, 0.46, 0, 0.82),
-    ribbon(scene, color, 0, 0.84, 0.83),
+    ribbon(scene, color, 0.37, 0, 0.71),
+    ribbon(scene, color, 0, 0.77, 0.68),
     ribbon(scene, 0xffe6b1, 0.063, 0, 0.95),
   ];
   return (b, player, track) => {
@@ -385,7 +385,7 @@ export function makeBike(scene, color) {
     frame.rotation.set(Math.atan(f.grade), -Math.atan2(f.rz, f.rx), Math.atan(f.bank), 'YXZ');
     body.position.y = altitude(b);
     body.rotation.set(b.active === 'vault' ? 0.19 * (b.timer - 0.77) : 0, -b.vx * 0.008, -b.lean, 'YXZ');
-    lamp.material.opacity = paceBoost(b) ? 1.5 : 0.82;
+    lamp.material.opacity = paceBoost(b) ? 1.22 : 0.66;
     shield.visible = b.shield > 0 || b.slow > 0;
     shield.position.y = 0.95 + altitude(b);
     shield.material.uniforms.tint.value.set(b.slow > 0 ? 0xc36dff : 0x39e6ff);

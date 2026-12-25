@@ -94,10 +94,10 @@ export function createCity(scene, track, asphalt) {
         const p = x + s * 0.15;
         quad(
           turns[s === -1 ? 0 : 1],
-          point(d - s * 5, p, 1.24),
-          point(d + s * 5, p, 1.24),
-          point(d - s * 5, p, 3.8),
-          point(d + s * 5, p, 3.8),
+          point(d - s * 4.25, p, 1.24),
+          point(d + s * 4.25, p, 1.24),
+          point(d - s * 4.25, p, 3.35),
+          point(d + s * 4.25, p, 3.35),
         );
         block(steel, d, p, 2.35, 0.24, 2.55, 0.36);
       }

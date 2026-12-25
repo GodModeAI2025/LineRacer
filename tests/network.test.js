@@ -1,14 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Room, safeName, pack, unpack, snapshot, readFrame } from '../docs/network.js';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { Room, onlineSlot, safeName, pack, unpack, snapshot, readFrame } from '../docs/network.js';
 import { createRace, step, STEP } from '../docs/race.js';
 import { fresh, award } from '../docs/career.js';
 import { qr, scan } from '../docs/lib/qr.js';
+import { extraServer } from '../docs/wire.js';
 
 const offer = {
   type: 'offer',
   seat: 1,
-  id: '0123456789abcdef',
+  id: '0123456789abcdef0123456789abcdef',
   name: 'Käpt’n',
   sdp: 'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=candidate:1 1 udp 998 room.local 4567 typ host\r\n',
 };
@@ -71,6 +74,8 @@ test('A guest confirms its own seat once, and only for the current attempt', () 
 
 test('Mixed versions cannot enter a room with incompatible start messages', async () => {
   const guest = new Room(false, 'iPhone', {});
+  const old = { ...offer, protocol: 3, id: offer.id.slice(0, 16) };
+  await assert.rejects(guest.join(await pack(old)), /Spielversionen/);
   await assert.rejects(guest.join(await pack(offer)), /Spielversionen/);
   const room = grid();
   room.pending = { seat: offer.seat, id: offer.id };
@@ -184,4 +189,88 @@ test('A reliable finish gives host and guest identical scores even after missing
   assert.ok(readFrame(guest, end, 1));
   assert.deepEqual(award(fresh(), host), award(fresh(), guest));
   assert.equal(readFrame(guest, { ...end, serial: 501 }, 1), false);
+});
+
+test('The online invitation names one seat and requires a complete key', async () => {
+  const valid = '#online=5.' + offer.id;
+  assert.deepEqual(onlineSlot(valid), { seat: 5, key: offer.id });
+  for (const hash of [
+    valid.slice(0, -1),
+    valid + '0',
+    valid + '?x',
+    valid.replace('5.', '0.'),
+    valid.replace('5.', '6.'),
+    valid.replace('.', '/'),
+    valid.replace('#online=', '#join='),
+  ])
+    assert.equal(onlineSlot(hash), null);
+
+  const host = grid();
+  host.names.fill('belegt');
+  await assert.rejects(host.online(null, []), /belegt/);
+  host.locked = true;
+  await assert.rejects(host.online(null, []), /offener Raum/);
+  const guest = new Room(false, 'Gast', {});
+  await assert.rejects(guest.online({ seat: 1, key: [offer.id] }, []), /Startplatz/);
+  guest.close();
+  await assert.rejects(guest.online(onlineSlot(valid), []), /offener Raum/);
+});
+
+test('The online seat stays free until a name arrives on the open channel, and is released on exit', (t) => {
+  const host = grid(),
+    messages = [];
+  t.after(() => host.close());
+  const channel = { readyState: 'open', send: (v) => messages.push(JSON.parse(v)) };
+  let ended = 0;
+  const peer = { seat: 2, wire: { end: () => ended++ }, channel, frames: channel };
+  host.pending = peer;
+  host.bind(peer);
+  const send = (value) => channel.onmessage({ data: JSON.stringify(value) });
+  send({ type: 'keys', mask: 1 });
+  send({ type: 'sync', name: 7 });
+  assert.equal(host.peers.size, 0);
+  assert.equal(host.names[2], null);
+  assert.equal(host.inputs[2], undefined);
+  send({ type: 'sync', name: ' <Mira> ', seat: 4 });
+  assert.equal(host.pending, null);
+  assert.equal(host.peers.get(2), peer);
+  assert.deepEqual(messages[0].names, ['Host', null, 'Mira', null, null, null]);
+  send({ type: 'keys', mask: 1, seat: 4 });
+  assert.equal(host.inputs[2].gas, true);
+  assert.equal(host.inputs[4], undefined);
+  send({ type: 'leave' });
+  assert.equal(host.names[2], null);
+  assert.equal(host.peers.size, 0);
+  assert.equal(ended, 1);
+  send({ type: 'sync', name: 'Mira' });
+  assert.equal(host.peers.size, 0);
+});
+
+test('Cancelling a pending link closes it exactly once and leaves existing riders alone', () => {
+  const host = grid(1);
+  let ended = 0;
+  host.names[1] = 'Pilot';
+  host.pending = { seat: 2, wire: { end: () => ended++ } };
+  host.cancel();
+  host.cancel();
+  assert.equal(ended, 1);
+  assert.equal(host.pending, null);
+  assert.equal(host.names[1], 'Pilot');
+  assert.equal(host.peers.size, 1);
+});
+
+test('The local data channel module matches its pinned integrity value', () => {
+  const bundle = readFileSync(new URL('../docs/lib/pq.min.js', import.meta.url));
+  const hash = createHash('sha256').update(bundle).digest('base64');
+  assert.equal(hash, 'xn25zn9d3IYo3LrOv7J4EIJ3ea4NMD0llOJGSTrQobk=');
+  const html = readFileSync(new URL('../docs/index.html', import.meta.url), 'utf8');
+  assert.ok(html.includes('src="lib/pq.min.js" integrity="sha256-' + hash + '"'));
+});
+
+test('Optional relay settings require a TURN URL and both credentials', () => {
+  assert.deepEqual(extraServer('', '', ''), []);
+  const urls = 'turns:relay.example:5349?transport=tcp';
+  assert.deepEqual(extraServer(urls, 'test', 'test'), [{ urls, username: 'test', credential: 'test' }]);
+  assert.throws(() => extraServer(urls, '', 'test'));
+  assert.throws(() => extraServer('https://relay.example', 'test', 'test'));
 });

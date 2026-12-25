@@ -3,11 +3,12 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="referrer" content="no-referrer" />
     <meta name="theme-color" content="#0c1421" />
     <title>LineRacer · Light Cycle Racing</title>
     <meta
       name="description"
-      content="Fahre ein 3D-Neonrennen mit Lichtmauern, Boosts und immer neuen Strecken. Allein oder mit bis zu sechs Spielern im WLAN."
+      content="Fahre ein 3D-Neonrennen mit Lichtmauern, Boosts und immer neuen Strecken. Allein oder mit bis zu sechs Spielern per Link oder im WLAN."
     />
     <link rel="icon" href="assets/emblem.svg" />
     <link rel="preload" as="image" href="assets/lineracer.webp" />
@@ -104,8 +105,9 @@
       <button id="retry" type="button" hidden>Erneut versuchen</button>
       <button id="cancelStart" type="button" hidden>Zurück zum Startfeld</button>
     </div>
-    <link rel="stylesheet" id="gameStyle" href="style.css?v=2.1" />
-    <script type="module" src="boot.js?v=2.2"></script>
+    <link rel="stylesheet" id="gameStyle" href="style.css?v=2.3" />
+    <script defer src="lib/pq.min.js" integrity="sha256-xn25zn9d3IYo3LrOv7J4EIJ3ea4NMD0llOJGSTrQobk="></script>
+    <script type="module" src="boot.js?v=2.3"></script>
     <svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
       <symbol id="flag" viewBox="0 0 24 24">
         <path d="M4 21V4m0 1c5-5 10 5 17 0v11c-7 5-12-5-17 0" />
@@ -170,6 +172,7 @@
       <div class="stats">
         <div><label>Platz</label><strong id="place">6</strong><small> / 6</small></div>
         <div><label>Runde</label><strong id="lap">1</strong><small> / 3</small></div>
+        <div id="bend" hidden></div>
       </div>
       <div class="timer"><label>Rennzeit</label><b id="timer">00:00.000</b></div>
       <canvas width="380" height="380" id="map"></canvas>

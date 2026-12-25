@@ -31,7 +31,7 @@ const server = createServer(async (req, res) => {
       'Cache-Control': 'no-cache',
       'X-Content-Type-Options': 'nosniff',
       'Content-Security-Policy':
-        "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'",
+        "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' wss://0.peerjs.com; object-src 'none'; base-uri 'none'",
     });
     res.end(req.method === 'HEAD' ? undefined : data);
   } catch {

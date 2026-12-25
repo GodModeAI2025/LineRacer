@@ -1,26 +1,26 @@
 import { deflateSync, inflateSync } from './lib/deflate.js';
 import { abilities } from './race.js?v=2.1';
 import { validCareer } from './career.js';
+import { Wire, nonce } from './wire.js?v=2.3';
 
 export const START_WAIT = 60000;
-const protocol = 3;
+const protocol = 4;
+export function onlineSlot(hash) {
+  const match = /^#online=([1-5])\.([a-f0-9]{32})$/.exec(hash);
+  return match ? { seat: Number(match[1]), key: match[2] } : null;
+}
 function checkVersion(code) {
   if (code.protocol !== protocol)
     throw Error('Unterschiedliche Spielversionen. Beide Seiten neu laden und eine neue Einladung erstellen.');
 }
 
-// A "room" lives exclusively inside the host browser. The invitation and
-// reply carry the complete gathered description, so no rendezvous service,
-// discovery beacon, STUN server or TURN relay is involved.
+// Only the online invitation uses a broker. LAN offers carry all local candidates.
 export const safeName = (s, fallback = 'Pilot') =>
   String(s ?? '')
     .normalize('NFC')
     .replace(/[^\p{L}\p{M}\p{N} _.-]/gu, '')
     .trim()
     .slice(0, 14) || fallback;
-const token = () =>
-  Array.from(crypto.getRandomValues(new Uint8Array(8)), (v) => v.toString(16).padStart(2, '0')).join('');
-
 // Common WebRTC text is already known to both browsers. A fixed dictionary
 // shortens the QR without omitting or rewriting any browser-generated fields.
 const dictionary = new TextEncoder().encode(
@@ -93,12 +93,14 @@ export async function unpack(raw, type) {
         ? 'Hier gehört die Einladung hinein.'
         : 'Hier gehört der Antwortcode des Gastes hinein.',
     );
+  // Previous WLAN invitations used shorter IDs. Explain the version mismatch first.
+  if (value.protocol === 3) checkVersion(value);
   if (
     !Number.isInteger(value.seat) ||
     value.seat < 1 ||
     value.seat > 5 ||
     typeof value.id !== 'string' ||
-    !/^[0-9a-f]{16}$/.test(value.id) ||
+    !/^[0-9a-f]{32}$/.test(value.id) ||
     typeof value.sdp !== 'string' ||
     value.sdp.length > 14000 ||
     !/^m=application /m.test(value.sdp) ||
@@ -200,20 +202,73 @@ export class Room {
   info(extra = {}) {
     return { type: 'lobby', names: this.names, ...extra };
   }
+  async online(invite, turn, ready) {
+    if (this.closed || this.locked || Boolean(invite) === this.host || (!this.host && this.peers.size))
+      throw Error('Kein offener Raum.');
+    this.cancel();
+    const seat = this.host ? this.names.findIndex((n) => !n) : invite.seat;
+    if (seat < 0 && this.host) throw Error('Alle Plätze sind belegt.');
+    const key = this.host ? nonce() : invite.key;
+    if (
+      !Number.isInteger(seat) ||
+      seat < 1 ||
+      seat > 5 ||
+      typeof key !== 'string' ||
+      !/^[a-f0-9]{32}$/.test(key)
+    )
+      throw Error('Kein gültiger freier Startplatz.');
+    if (!this.host) this.slot = seat;
+    const p = (this.pending = { seat, last: performance.now() });
+    const wire = (p.wire = new Wire(
+      { id: 'lineracer-' + protocol + '-' + seat, host: this.host, key, turn },
+      {
+        status: (text) => this.hooks.progress?.(text),
+        ready: () => {
+          if (p === this.pending) ready('#online=' + seat + '.' + key);
+        },
+        retry: () => this.drop(p),
+        up: (channel) => {
+          if (p !== this.pending || this.locked || this.closed) return wire.end();
+          p.channel = p.frames = channel;
+          this.bind(p);
+        },
+        down: () => this.drop(p),
+      },
+    ));
+    try {
+      await wire.run();
+    } catch (error) {
+      this.drop(p, true);
+      throw error;
+    }
+  }
   peer(seat, id) {
     if (!window.RTCPeerConnection) throw Error('Dieser Browser unterstützt keine Direktverbindung.');
+    if (!globalThis.PQ?.channel || !globalThis.crypto?.subtle)
+      throw Error('Öffne LineRacer über HTTPS und lade die Seite neu.');
     const pc = new RTCPeerConnection({ iceServers: [], iceCandidatePoolSize: 0 });
     const p = { pc, seat, id, opened: false, closed: false, last: performance.now() };
     this.pending = p;
-    const channel = pc.createDataChannel('race-control', { negotiated: true, id: 0, ordered: true });
-    const frames = pc.createDataChannel('race-frames', {
-      negotiated: true,
-      id: 1,
-      ordered: false,
-      maxRetransmits: 0,
+    p.channel = PQ.channel(pc.createDataChannel('race-control', { negotiated: true, id: 0, ordered: true }), {
+      pc,
+      initiator: this.host,
+      secret: id,
+      context: 'lineracer/lan/' + protocol + '/' + seat,
     });
-    p.channel = channel;
-    p.frames = frames;
+    p.frames = PQ.channel(
+      pc.createDataChannel('race-frames', {
+        negotiated: true,
+        id: 1,
+        ordered: false,
+        maxRetransmits: 0,
+      }),
+      { parent: p.channel },
+    );
+    this.bind(p);
+    return p;
+  }
+  bind(p) {
+    const { pc, channel, frames, seat } = p;
     const open = () => {
       if (
         p.opened ||
@@ -237,32 +292,41 @@ export class Room {
       if (this.host) {
         this.names[seat] = p.name || 'Gast ' + seat;
         this.broadcast(this.info());
-      } else send(channel, '{"type":"sync"}');
+      } else send(channel, JSON.stringify({ type: 'sync', name: this.name }));
       this.hooks.change?.('open', seat);
     };
-    channel.onopen = open;
-    frames.onopen = open;
-    channel.onclose = frames.onclose = () => this.drop(p);
-    pc.oniceconnectionstatechange = pc.onconnectionstatechange = () => {
-      if (p.closed) return;
-      clearTimeout(p.grace);
-      const state = pc.iceConnectionState;
-      if ([state, pc.connectionState].some((s) => s === 'failed' || s === 'closed')) return this.drop(p);
-      if (state === 'disconnected' || pc.connectionState === 'disconnected')
-        p.grace = setTimeout(() => this.drop(p), this.starting ? START_WAIT : 8000);
-      if (!p.opened && this.host && p.pc.remoteDescription && ['connected', 'completed'].includes(state))
-        this.hooks.progress?.('Gerät gefunden. Öffne den Spielkanal …');
-    };
+    if (pc) {
+      channel.onopen = frames.onopen = open;
+      channel.onclose = frames.onclose = () => this.drop(p);
+      pc.oniceconnectionstatechange = pc.onconnectionstatechange = () => {
+        if (p.closed) return;
+        clearTimeout(p.grace);
+        const state = pc.iceConnectionState;
+        if ([state, pc.connectionState].some((s) => s === 'failed' || s === 'closed')) return this.drop(p);
+        if (state === 'disconnected' || pc.connectionState === 'disconnected')
+          p.grace = setTimeout(() => this.drop(p), this.starting ? START_WAIT : 8000);
+        if (!p.opened && this.host && p.pc.remoteDescription && ['connected', 'completed'].includes(state))
+          this.hooks.progress?.('Gerät gefunden. Öffne den Spielkanal …');
+      };
+    }
     const read = (raw, isFrame) => {
-      if (!p.opened) open();
-      if (p.closed || !p.opened || typeof raw !== 'string' || raw.length > (this.host ? 300 : 64000)) return;
+      if (p.closed || typeof raw !== 'string' || raw.length > (this.host ? 300 : 64000)) return;
       let v;
       try {
         v = JSON.parse(raw);
       } catch {
         return;
       }
-      if (!v || typeof v !== 'object') return;
+      if (!v || typeof v !== 'object' || Array.isArray(v)) return;
+      if (!p.opened) {
+        if (p.wire && this.host) {
+          if (v.type !== 'sync' || typeof v.name !== 'string') return;
+          p.name = safeName(v.name, 'Gast ' + seat);
+        }
+        open();
+        if (!p.opened || (p.wire && this.host)) return;
+      }
+      if (p.wire) isFrame = v.type === 'frame';
       p.seen = performance.now();
       if (v.type === 'ping') return;
       if (this.host) {
@@ -299,8 +363,9 @@ export class Room {
       }
     };
     channel.onmessage = (e) => read(e.data, false);
-    frames.onmessage = (e) => read(e.data, true);
-    return p;
+    if (!p.wire) frames.onmessage = (e) => read(e.data, true);
+    else if (this.host) this.timeout(p);
+    else open();
   }
   timeout(p) {
     clearTimeout(p.timer);
@@ -316,7 +381,7 @@ export class Room {
     this.cancel();
     const seat = this.names.findIndex((n) => !n);
     if (seat < 1) throw Error('Alle Plätze sind belegt.');
-    const p = this.peer(seat, token());
+    const p = this.peer(seat, nonce());
     const sdp = await gather(p.pc, await p.pc.createOffer());
     if (p.closed) throw Error('Einladung abgebrochen.');
     return pack({ type: 'offer', protocol, id: p.id, seat, name: this.name, sdp });
@@ -336,7 +401,7 @@ export class Room {
   }
   async accept(code) {
     const p = this.pending;
-    if (!this.host || !p) throw Error('Erstelle zuerst eine Einladung.');
+    if (!this.host || !p || p.wire) throw Error('Erstelle zuerst eine WLAN-Einladung.');
     const answer = await unpack(code, 'answer');
     if (answer.seat !== p.seat || answer.id !== p.id)
       throw Error('Die Antwort gehört zu einer anderen Einladung.');
@@ -358,7 +423,8 @@ export class Room {
     this.peers.delete(p.seat);
     this.names[p.seat] = null;
     this.inputs[p.seat] = null;
-    if (this.closed && p.opened) {
+    if (p.wire) p.wire.end();
+    else if (this.closed && p.opened) {
       // Let WebKit flush the final leave/close message before tearing down DTLS.
       p.channel.close();
       p.frames.close();

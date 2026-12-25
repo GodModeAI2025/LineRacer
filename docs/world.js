@@ -1,13 +1,14 @@
 import * as T from './lib/three.module.min.js';
 import { clamp } from './track.js?v=2.1';
 import { riders, altitude, paceBoost } from './race.js?v=2.1';
-import { makeBike, CHASE_ONLY, REAR_ONLY } from './bike.js?v=2.2';
-import { createCity } from './city.js?v=2.1';
-import { Lighting } from './lighting.js?v=2.1';
+import { makeBike, CHASE_ONLY, REAR_ONLY } from './bike.js?v=2.3';
+import { createCity } from './city.js?v=2.3';
+import { Lighting } from './lighting.js?v=2.3';
 import { createItems } from './pickups.js?v=2.1';
 
 export class World {
   constructor(canvas) {
+    this.reduced = matchMedia('(prefers-reduced-motion: reduce)');
     this.small = matchMedia('(pointer:coarse)').matches;
     this.renderer = new T.WebGLRenderer({ canvas, alpha: false, powerPreference: 'high-performance' });
     this.camera = new T.PerspectiveCamera(61, 1, 0.12, 1300);
@@ -17,12 +18,12 @@ export class World {
     this.city = new T.Group();
     const scene = (this.scene = new T.Scene());
     scene.add(this.city);
-    scene.fog = new T.FogExp2(0x754770, 0.004);
+    scene.fog = new T.FogExp2(0x794e78, 0.0049);
     scene.background = new T.Color(0x221f4b);
     this.lights = new Lighting(this.renderer, scene, this.small);
-    const sun = new T.DirectionalLight(0xffc096, 2.4);
+    const sun = new T.DirectionalLight(0xffceac, 2.65);
     sun.position.set(30, 60, -90);
-    const fill = new T.DirectionalLight(0xff6280, 1.05);
+    const fill = new T.DirectionalLight(0xfe6d96, 1.1);
     fill.position.set(-38, 55, 47);
     scene.add(sun, fill, new T.HemisphereLight(0xd9e4ff, 0xa47c9a, 1.55));
     this.bikes = riders.map(([, color]) => makeBike(scene, color));
@@ -62,25 +63,26 @@ export class World {
     this.items(r, particles);
     const f = track.at(b.d);
     const speed = b.v / 101;
+    const steady = this.reduced.matches;
     this.speedZoom += ((paceBoost(b) ? 8 : 0) + speed * 6 - this.speedZoom) * (1 - Math.exp(-dt * 5));
-    this.roll += (b.lean * 0.067 + f.bank * 0.35 - this.roll) * (1 - Math.exp(-dt * 5));
+    this.roll += (b.lean * 0.048 + f.bank * 0.27 - this.roll) * (1 - Math.exp(-dt * 5));
     this.steer += (b.vx * 0.049 - this.steer) * (1 - Math.exp(-dt * 6));
     const narrow = Math.max(0, 1 - cam.aspect);
-    const x = clamp(b.x - this.steer, -9.45, 9.45);
-    const shake = particles ? b.hit * 0.24 : 0;
+    const x = clamp(b.x - this.steer, -8.1, 8.1);
+    const shake = particles && !steady ? b.hit * 0.14 : 0;
     const h = altitude(b);
-    cam.position.copy(track.point(b.d - 5.8 - narrow * 2, x, 2.79 + h * 0.8 + Math.random() * shake));
+    cam.position.copy(track.point(b.d - 5.8 - narrow * 2, x, 2.79 + speed * 0.48 + h * 0.8 + Math.random() * shake));
     const aim = track.point(
-      b.d + 11,
-      b.x * 0.87 + 0.28 * this.steer,
+      b.d + 11 + 10 * speed,
+      b.x * (0.84 - 0.22 * speed) + 0.19 * this.steer,
       0.52 + h * 0.31 + Math.random() * shake,
     );
-    cam.fov = 59 + this.speedZoom + narrow * 16;
+    cam.fov = 59 + (steady ? 3 : this.speedZoom) + narrow * 16;
     cam.up.set(0, 1, 0);
     cam.lookAt(aim);
-    cam.rotateZ(this.roll);
+    if (!steady) cam.rotateZ(this.roll);
     cam.updateProjectionMatrix();
-    this.lights.render(this.scene, cam, track, b, particles ? Math.max(0, (speed - 0.58) * 1.6) : 0);
+    this.lights.render(this.scene, cam, track, b, particles && !steady ? Math.max(0, (speed - 0.58) * 1.6) : 0);
     if (rear) {
       const width = Math.floor(Math.min(innerWidth * 0.36, innerHeight * 0.44)),
         height = Math.round(width / 3.54);

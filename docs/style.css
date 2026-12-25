@@ -141,7 +141,7 @@ header {
 }
 .tools button,
 #pauseBtn {
-  width: clamp(39px, 3.2vw, 58px);
+  width: clamp(44px, 3.2vw, 58px);
   aspect-ratio: 1;
   border: 1px solid #fff5e759;
   background: #0a1222b5;
@@ -455,6 +455,31 @@ label {
   display: block;
   font-style: normal;
 }
+#bend {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 0.5rem);
+  display: flex;
+  gap: 0.65em;
+  align-items: center;
+  white-space: nowrap;
+  font-size: clamp(14px, 1.3vw, 23px);
+  letter-spacing: 0.035em;
+  padding: 0.35em 0.65em;
+  color: #fff;
+  background: #100d25df;
+  border-left: 3px solid var(--ice);
+}
+#bend::before {
+  content: '';
+  width: 1.05em;
+  height: 0.95em;
+  background: var(--ice);
+  clip-path: polygon(0 100%, 0 30%, 54% 30%, 54% 0, 100% 44%, 54% 88%, 54% 58%, 26% 58%, 26% 100%);
+}
+#bend.left::before {
+  transform: scaleX(-1);
+}
 .stats strong {
   font-size: 3.5em;
 }
@@ -474,7 +499,7 @@ label {
 }
 #map {
   right: 3vw;
-  top: 11.5vh;
+  top: max(11.5vh, 4vh + max(49px, 4.25em));
   width: min(16vw, 24vh);
   filter: drop-shadow(0 2px 5px #0009);
 }
@@ -822,7 +847,7 @@ label {
 #hud.rear .timer {
   left: auto;
   transform: none;
-  right: calc(3.5vw + clamp(39px, 3.2vw, 58px) + 1.2em);
+  right: calc(3.5vw + clamp(44px, 3.2vw, 58px) + 1.2em);
   text-align: right;
 }
 #hud.rear #alert {
@@ -955,6 +980,16 @@ label {
   overflow-wrap: anywhere;
   word-break: break-all;
 }
+#lobby summary {
+  cursor: pointer;
+  padding: 0.8em 0;
+  color: var(--ice);
+}
+#lobby .lanBtn,
+#lobby summary,
+#lobby #leave {
+  min-height: 44px;
+}
 #lobby .lane {
   display: flex;
   flex-wrap: wrap;
@@ -1020,6 +1055,9 @@ label {
   #tips {
     display: none;
   }
+  #hud {
+    --pad: clamp(52px, 8.5vw, 95px);
+  }
   #touch {
     display: flex;
     align-items: center;
@@ -1030,7 +1068,7 @@ label {
     touch-action: none;
   }
   #touch button {
-    width: clamp(52px, 8.5vw, 95px);
+    width: var(--pad);
     aspect-ratio: 1;
     border: 1px solid #eef2ff89;
     border-radius: 50%;
@@ -1062,13 +1100,13 @@ label {
   }
   #hud .shield,
   #hud .speed {
-    bottom: calc(max(4vh, env(safe-area-inset-bottom)) + clamp(63px, 9.5vw, 109px));
+    bottom: calc(max(4vh, env(safe-area-inset-bottom)) + var(--pad) + 12px);
   }
   #hud .speed {
     font-size: 0.85em;
   }
   #hud #item {
-    bottom: calc(max(4vh, env(safe-area-inset-bottom)) + clamp(63px, 9.5vw, 109px) + 4em);
+    bottom: calc(max(4vh, env(safe-area-inset-bottom)) + var(--pad) + 12px + 4em);
     font-size: 0.86em;
     min-width: 0;
   }
@@ -1137,8 +1175,8 @@ label {
   #touch {
     gap: 2vw;
   }
-  #touch button {
-    width: min(15.7vw, 79px);
+  #hud {
+    --pad: min(15.7vw, 79px);
   }
   #touch [data-key='brake'] {
     font-size: 2.44vw;
@@ -1164,7 +1202,6 @@ label {
 }
 @media (max-height: 570px) {
   .home .choice {
-    min-height: 0;
     height: 7.35vh;
     font-size: clamp(11px, 3.3vh, 16px);
   }
@@ -1183,10 +1220,6 @@ label {
   }
   .brand {
     font-size: 11px;
-  }
-  .tools button,
-  #pauseBtn {
-    width: 32px;
   }
   #menu:not(.home) .stack {
     max-height: 70vh;
@@ -1210,7 +1243,7 @@ label {
     left: max(3.5vw, env(safe-area-inset-left));
   }
   #map {
-    top: 16vh;
+    top: max(16vh, 4vh + max(49px, 4.25em));
   }
   #hud .shield,
   #hud #item {
@@ -1222,6 +1255,38 @@ label {
   #lobby {
     font-size: 13px;
     padding: 1em;
+  }
+}
+@media (pointer: coarse) {
+  #menu .choice {
+    min-height: 44px;
+  }
+}
+@media (pointer: coarse) and (max-height: 440px) and (orientation: landscape) {
+  .home .stack {
+    width: min(82vw, 415px);
+    top: 50%;
+  }
+  .home h1 {
+    width: min(49vh, 188px);
+  }
+  .home #choices {
+    margin-top: 7px;
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .home .choice {
+    font-size: clamp(12px, 3.4vh, 15px);
+    background: #100d25e0;
+    gap: 0.6em;
+  }
+  .home .choice:first-child {
+    grid-column: span 2;
+  }
+  .home .choice.selected {
+    background: var(--hot);
   }
 }
 @media (max-height: 570px) and (min-aspect-ratio: 3/2) {
