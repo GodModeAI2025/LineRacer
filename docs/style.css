@@ -578,7 +578,7 @@ label {
 }
 #count {
   top: 40%;
-  font-size: min(26vh, 22vw);
+  font-size: min(21vh, 18vw);
   text-shadow:
     0 0.04em 0 var(--hot),
     0 0 30px #120227aa;
@@ -1081,7 +1081,7 @@ label {
   #touch button.held {
     background: #fff;
     color: var(--ink);
-    transform: scale(0.94);
+    box-shadow: inset 0 0 0 4px #1223584d, 0 0 14px #c5eeff99;
   }
   #touch [data-key='brake'] {
     margin-left: auto;
@@ -1545,3 +1545,42 @@ label {
     font-size: 16px;
   }
 }
+
+@media (pointer: coarse) {
+  #menu:not(.home) .stack #choices .choice { min-height: 44px; }
+  #touch [data-key='brake'] { font-size: clamp(11px, 2.45vw, 17px); }
+  #touch button.held { color: var(--ink); }
+}
+@media (pointer: coarse) and (max-height: 440px) and (orientation: landscape),
+       (pointer: coarse) and (max-height: 650px) and (orientation: portrait) {
+  #menu.pause .stack { width: 88vw; left: 6vw; }
+  #menu.pause #choices { display: grid; width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+  #menu.pause #choices .choice { font-size: clamp(12px, 2.1vw, 15px); gap: .45em; background: #070e24b8; }
+  #menu.pause #choices .choice.selected { background: var(--hot); }
+  #menu.pause #choices .choice:first-child { grid-column: 1 / -1; }
+  #menu.pause #choices .choice .go { display: none; }
+  #menu.pause h2 { font-size: clamp(26px, 8vh, 40px); margin-bottom: 0; }
+}
+
+#menu.controls .row svg { width: 1.15em; height: 1.15em; vertical-align: middle; margin-right: .25em; color: var(--ice); }
+#touch:not(.charged, .protected) [data-key='shield']:not(.held),
+#touch:not(.usable) [data-key='use']:not(.held) { background: #060c22bd; color: #b7c3d6; border-style: dashed; }
+#touch.protected [data-key='shield']:not(.held) { color: #05142a; background: var(--ice); }
+#touch.charged [data-key='shield'], #touch.usable [data-key='use'] { border: 2px solid currentColor; box-shadow: inset 0 0 10px #b0faff24; }
+@media (pointer: coarse) and (max-width: 430px) {
+  #menu.controls #panel .row { font-size: clamp(13px, 3.65vw, 15px); }
+  #menu.controls .row > span:last-child { text-align: right; }
+  #menu.controls .stack h2 { font-size: clamp(28px, 5vh, 40px); }
+  #menu.controls .stack #choices { display: grid; grid-template-columns: 1.25fr 1fr; gap: 5px; }
+  #menu.controls #choices .choice { font-size: 13px; gap: .55em; }
+  #menu.controls #choices .choice .go { display: none; }
+}
+@keyframes fadeCount { 0%, 74% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  #count.pop { animation: fadeCount .85s both; }
+  #count.pop:not([hidden]) { font-size: min(16vh, 14vw); top: 28%; }
+}
+
+#hud.braking #rpm { background: #ff3657; }
+#hud.braking .speed strong { text-shadow: 0 0 .28em #fb1d36, 0 2px 6px #050920; }
+#hud .stats, #hud .timer, #hud .speed { text-shadow: 0 2px 4px #060616, 0 0 10px #080918; }

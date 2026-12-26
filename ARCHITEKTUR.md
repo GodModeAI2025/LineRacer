@@ -33,3 +33,17 @@ Das lokale Verfahren überträgt die Verbindungsdaten im Einladungs- und Antwort
 Beide Verfahren verwenden das unveränderte lokale [Datenkanalmodul](docs/lib/pq.min.js) mit den dort enthaltenen Lizenzhinweisen. Der Browser prüft die Integrität beim Laden. Der zweite WLAN-Kanal teilt die Sitzung mit dem Steuerkanal. Schlägt der Aufbau fehl, gibt es keinen ungeschützten Ersatzkanal. Verbindungsprotokoll 4 setzt die aktuelle Fassung auf beiden Geräten voraus. Die Regeln ersetzen keine unabhängige Turnieraufsicht. Der Gastgeber hat die Hoheit über das Ergebnis.
 
 [Prüfungen und Grenzen](RENNTEST.md) · [Bedienung](README.md)
+
+## Grafik und Steuerung · 26. Dezember 2026
+
+Die Seite lädt die lokalen ES-Module aus docs über HTTP. Die Startseite und die Verweise auf die geänderten Module tragen denselben Stand. Eine Berührung wechselt die Richtung, indem die Steuerung unter dem Kontakt neu ermittelt wird. Belegte Tasten anderer Kontakte bleiben erhalten.
+
+Der Finger kann direkt von links nach rechts gleiten. Bremse und Schild bleiben dabei unabhängig gedrückt. Die Anzeige trennt ein bereites Item von einer bereits verbrauchten Aktion.
+
+Die Umsetzung liegt in [`docs/app.js`](docs/app.js), [`docs/world.js`](docs/world.js), [`docs/lighting.js`](docs/lighting.js), [`tools/line-pair.cjs`](tools/line-pair.cjs).
+
+Bei laufender Uhr in Chrome auf einem Mac mit M5 Max ergaben sich bei 1.280 × 720 Pixeln 60,1 Bilder pro Sekunde vor und 60,2 nach der Änderung. Bei 844 × 390 Pixeln mit emulierter Berührung und doppelter Pixeldichte waren es 60,2 und 60,2. Gezählt wurden über jeweils 3,1 Sekunden Browserbilder mit WebGL-Zeichnung. Das ist eine kurze Messung auf diesem Mac.
+
+Die [Vergleichsbilder und die Prüfschritte](PROMPT.md#bildvergleich) gehören zur Dokumentation. Das Spiel lädt das GIF nie. Die Tests öffneten die lokale Einzelausgabe und die Website aus `docs` in Chromium, Firefox und WebKit. Die schmale Ansicht ist eine Simulation.
+
+Die Hinweise aus [Game Studios](https://github.com/Donchitos/Claude-Code-Game-Studios) und [GameDev Skills](https://github.com/gamedev-skills/awesome-gamedev-agent-skills) wurden für die Reihenfolge der Prüfung genutzt. Erst eine Spielaktion ausführen, dann Eingabe und Rückmeldung getrennt beurteilen. Die vorhandenen Browserprüfungen übernehmen die Wiederholung. Dafür braucht die Spielseite keinen zusätzlichen Dienst.

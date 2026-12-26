@@ -82,7 +82,7 @@ export class Lighting {
           shine+=texture2D(light,v+d*16.).rgb*.021;
           shine+=texture2D(light,v+d*vec2(32.,2.)).rgb*.009;
         }
-        c+=shine*.53;
+        c+=shine*(.5-.14*smoothstep(.35,1.,max(c.r,max(c.g,c.b))));
         c=mix(vec3(dot(c,vec3(.21,.72,.07))),c,1.08);
         c*=1.02-.23*edge;
         gl_FragColor=vec4(c,1.);
@@ -132,16 +132,20 @@ export class Lighting {
           vec3 g=texture2D(noiseMap,coord*vec2(1.7,2.4)).rgb-.5;
           vec3 wet=texture2D(noiseMap,coord*vec2(.016,.03)).rgb;
           vec2 uv=refl.xy/max(.001,refl.w)*.5+.5;
-          uv+=g.xy*vec2(.006,.036)+.006*(wet.xy-.5);
+          float water=smoothstep(.27,.72,wet.r*.73+wet.b*.27);
+          uv+=g.xy*vec2(.005,.031)*(1.-.55*water)+.007*(wet.xy-.5);
           vec3 lit=texture2D(mirror,uv).rgb*.4;
           for(int i=1;i<=3;i++){
             vec2 off=vec2(.001,.009)*float(i);
             lit+=.1*(texture2D(mirror,uv+off).rgb+texture2D(mirror,uv-off).rgb);
           }
           float dist=abs(coord.x-.5)*2.;
-          float v=(.11+.22*wet.r+.072*dist+g.z*.13)*reflectionStrength;
+          float tyre=1.-smoothstep(.009,.051,abs(fract(coord.x*4.)-.5));
+          float v=(.085+.30*water+.068*dist+g.z*.11)*reflectionStrength;
           v*=mix(.57,1.,smoothstep(4.,14.,depth))*(1.-smoothstep(24.,85.,depth));
-          vec3 color=base*vec3(.61,.72,.86)+lit*v;
+          vec3 color=base*vec3(.60,.71,.88)*(1.-tyre*.19)+lit*v;
+          color+=water*vec3(.003,.011,.022);
+          color+=vec3(.05,.46,.54)*pow(dist,36.)*(.54+.32*g.y);
           color+=vec3(.093,.012,.036)*pow(dist,6.);
           color=mix(color,vec3(.125,.076,.16),smoothstep(30.,365.,depth));
           gl_FragColor=vec4(color,1.);

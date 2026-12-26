@@ -2,9 +2,11 @@
 
 **[Jetzt im Browser fahren](https://godmodeai2025.github.io/LineRacer/)** · [Impressum](https://godmodeai2025.github.io/MarkZimmermann/#haftung)
 
+[**Spielszene als GIF** · 3,6 s](bilder/spiel.gif) · [Vorher und nachher](PROMPT.md#bildvergleich) · [Steuerung](PROMPT.md#bedienung) · [Architektur](ARCHITEKTUR.md)
+
 Sechs Light-Cycles, drei Runden und in jedem Level eine neue Strecke. Du startest direkt im Spiel. Fahre solo gegen fünf KI-Fahrer oder trete gegen bis zu fünf Freunde an. Einladungen funktionieren online per Link und im gemeinsamen WLAN per Code. Für die Spieler sind weder Installation noch Benutzerkonto oder ein eigener Server nötig.
 
-[![LineRacer auf Sunset Bay mit frisch gewonnener Lichtmauer, Rückspiegel und Streckenkarte](Rennen.jpg)](https://godmodeai2025.github.io/LineRacer/)
+[![Schild im Neonrennen mit Streckenkarte und Rückspiegel](Rennen.jpg)](https://godmodeai2025.github.io/LineRacer/)
 
 ## Erste Runde
 

@@ -3,7 +3,7 @@ import { clamp } from './track.js?v=2.1';
 import { riders, altitude, paceBoost } from './race.js?v=2.1';
 import { makeBike, CHASE_ONLY, REAR_ONLY } from './bike.js?v=2.3';
 import { createCity } from './city.js?v=2.3';
-import { Lighting } from './lighting.js?v=2.3';
+import { Lighting } from './lighting.js?v=2.3.1';
 import { createItems } from './pickups.js?v=2.1';
 
 export class World {
@@ -40,8 +40,8 @@ export class World {
   resize() {
     const ratio = Math.min(
       window.devicePixelRatio,
-      1.5,
-      (this.small ? 1270 : 2080) / Math.max(innerWidth, innerHeight),
+      1.75,
+      Math.sqrt((this.small ? 1350000 : 3000000) / (innerWidth * innerHeight)),
     );
     // Do not reallocate the drawing buffer between the warm-up frame and "go".
     if (this.width === innerWidth && this.height === innerHeight && this.renderer.getPixelRatio() === ratio)
@@ -65,13 +65,13 @@ export class World {
     const speed = b.v / 101;
     const steady = this.reduced.matches;
     this.speedZoom += ((paceBoost(b) ? 8 : 0) + speed * 6 - this.speedZoom) * (1 - Math.exp(-dt * 5));
-    this.roll += (b.lean * 0.048 + f.bank * 0.27 - this.roll) * (1 - Math.exp(-dt * 5));
+    this.roll += (b.lean * 0.039 + f.bank * 0.22 - this.roll) * (1 - Math.exp(-dt * 5));
     this.steer += (b.vx * 0.049 - this.steer) * (1 - Math.exp(-dt * 6));
     const narrow = Math.max(0, 1 - cam.aspect);
     const x = clamp(b.x - this.steer, -8.1, 8.1);
     const shake = particles && !steady ? b.hit * 0.14 : 0;
     const h = altitude(b);
-    cam.position.copy(track.point(b.d - 5.8 - narrow * 2, x, 2.79 + speed * 0.48 + h * 0.8 + Math.random() * shake));
+    cam.position.copy(track.point(b.d - 5.8 - narrow * 3.4, x, 2.79 + narrow * 0.78 + speed * 0.48 + h * 0.8 + Math.random() * shake));
     const aim = track.point(
       b.d + 11 + 10 * speed,
       b.x * (0.84 - 0.22 * speed) + 0.19 * this.steer,

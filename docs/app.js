@@ -14,7 +14,7 @@ import {
 import { createTrack, clamp, mod } from './track.js?v=2.1';
 import { loadCareer, saveCareer, fresh, standings, POINTS, award } from './career.js';
 import { Sound } from './audio.js?v=2.1';
-import { World } from './world.js?v=2.3';
+import { World } from './world.js?v=2.3.1';
 import { snapshot, readFrame, START_WAIT, onlineSlot } from './network.js?v=2.3';
 import { showLobby, openRoom, hideLobby, leaveLobby, backToRoom } from './lobby.js?v=2.3';
 
@@ -201,6 +201,7 @@ function section(id) {
 }
 function show(next, index = 0) {
   state = next;
+  drawNext();
   resetKeys();
   document.activeElement?.blur();
   const overRace =
@@ -233,16 +234,23 @@ function show(next, index = 0) {
       ];
       break;
     case 'controls':
-      panel.innerHTML =
-        heading('LineRacer', 'Steuerung') +
+      panel.innerHTML = heading('LineRacer', 'Steuerung') + (coarse.matches ?
+        row('Gas', 'Automatisch') +
+        row('Lenken', 'Zwischen Pfeilen wischen') +
+        row('Bremsen', 'Bremse halten') +
+        row('Schild', symbol('guard') + ' 3 s Schutz') +
+        row('Item', symbol('loot') + ' Box sammeln, dann tippen') +
+        row('Pause', symbol('pause') + ' oben rechts') +
+        '<p>Lenken und Bremsen geht mit zwei Fingern gleichzeitig.</p>' :
         row('Gas geben', key('W') + '<i>oder</i>' + arrow(0)) +
         row('Bremsen', key('S') + '<i>oder</i>' + arrow(180)) +
         row('Lenken', key('A') + key('D') + '<i>oder</i>' + arrow(270) + arrow(90)) +
         row('Item einsetzen', key('E') + '<i>oder</i>' + key('Shift')) +
         row('Schild', key('Leertaste')) +
-        row('Pause / Spiegel an oder aus', key('Esc') + key('Q')) +
+        row('Pause', key('Esc') + '<i>oder</i>' + key('P')) +
+        row('Rückspiegel', key('Q')) +
         row('Ton / Vollbild', key('M') + key('F')) +
-        '<p>Türkise Pfeile geben dir Tempo. Der Schild schützt dich 3 Sekunden und lädt in 9 Sekunden nach. Mit Touch gibst du automatisch Gas.</p>';
+        '<p>Türkise Pfeile geben dir Tempo. Der Schild schützt dich 3 Sekunden und lädt in 9 Sekunden nach.</p>');
       actions = [action('loot', 'Fähigkeiten', () => show('powers')), action('back', 'Zurück', back)];
       break;
     case 'powers':
@@ -396,20 +404,30 @@ document.addEventListener('visibilitychange', () => {
     if (driving() && session?.host) pause();
   }
 });
-for (const button of $('touch').querySelectorAll('button')) {
+const pads = $('touch').querySelectorAll('button');
+function hold(id, next) {
+  if (next) touch.set(id, next);
+  else touch.delete(id);
+  const pressed = [...touch.values()];
+  for (const pad of pads) pad.classList.toggle('held', pressed.includes(pad.dataset.key));
+}
+for (const button of pads) {
+  const key = button.dataset.key;
   button.addEventListener('pointerdown', (e) => {
+    if (!driving() || e.button !== 0) return;
     e.preventDefault();
     button.setPointerCapture(e.pointerId);
-    button.classList.add('held');
-    const k = button.dataset.key;
-    touch.set(e.pointerId, k);
-    if (k === 'shield') shieldRequest = true;
-    if (k === 'use') itemRequest = true;
+    hold(e.pointerId, key);
+    if (key === 'shield' && countdown <= 0) shieldRequest = true;
+    if (key === 'use' && countdown <= 0) itemRequest = true;
   });
-  const up = (e) => {
-    touch.delete(e.pointerId);
-    if (![...touch.values()].includes(button.dataset.key)) button.classList.remove('held');
-  };
+  // Der erste Knopf hält den Finger fest, auch wenn er zum anderen Lenkpfeil gleitet.
+  if (key === 'left' || key === 'right') button.addEventListener('pointermove', (e) => {
+    if (!touch.has(e.pointerId)) return;
+    const over = document.elementFromPoint(e.clientX, e.clientY)?.closest('#touch button')?.dataset.key;
+    if ((over === 'left' || over === 'right') && touch.get(e.pointerId) !== over) hold(e.pointerId, over);
+  });
+  const up = (e) => { if (touch.has(e.pointerId)) hold(e.pointerId); };
   for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(ev, up);
 }
 window.addEventListener('keyup', (e) => keys.delete(e.code));
@@ -459,6 +477,7 @@ window.addEventListener('keydown', (e) => {
   }
 });
 function count(value) {
+  $('count').hidden = false;
   $('count').textContent = value || 'Los!';
   $('count').classList.remove('pop');
   void $('count').offsetWidth;
@@ -591,6 +610,7 @@ function resume(broadcast = true) {
   if (state !== 'loading') resetKeys();
   document.activeElement?.blur();
   state = 'race';
+  drawNext();
   menu.hidden = true;
   $('art').hidden = true;
   $('scene').hidden = false;
@@ -698,6 +718,7 @@ function update(dt, now) {
   const pressed = [...touch.values()];
   const gas = coarse.matches || keys.has('KeyW') || keys.has('ArrowUp');
   const brake = keys.has('KeyS') || keys.has('ArrowDown') || pressed.includes('brake');
+  $('hud').classList.toggle('braking', brake);
   const steer =
     Number(keys.has('KeyD') || keys.has('ArrowRight') || pressed.includes('right')) -
     Number(keys.has('KeyA') || keys.has('ArrowLeft') || pressed.includes('left'));
@@ -806,6 +827,7 @@ function nextBend(b) {
 }
 function refresh(rear = false) {
   const b = race.player;
+  if (race.time > 0.85 && !$('count').hidden) $('count').hidden = true;
   const bend = $('bend');
   const cue = nextBend(b);
   bend.hidden = !cue;
@@ -821,6 +843,10 @@ function refresh(rear = false) {
       : b.charge < 1
         ? Math.ceil((1 - b.charge) * RECHARGE) + ' s'
         : 'Bereit';
+  if (coarse.matches) {
+    $('touch').classList.toggle('protected', b.shield > 0);
+    $('touch').classList.toggle('charged', b.charge >= 1);
+  }
   $('charge').style.transform = 'scaleX(' + (b.shield > 0 ? b.shield / SHIELD_TIME : b.charge) + ')';
   $('rpm').style.transform = 'scaleX(' + Math.min(b.v / 101, 1) + ')';
   $('boost').hidden = !paceBoost(b);
@@ -856,6 +882,8 @@ function refresh(rear = false) {
     $('touch')
       .querySelector('[data-key="use"] use')
       .setAttribute('href', '#' + (id || 'loot'));
+    $('touch').classList.toggle('usable', !!b.item && !b.active && !rolling);
+    $('touch').querySelector('[data-key="use"]').ariaLabel = ability ? ability.name + ' · ' + $('itemTip').textContent : 'Fähigkeit einsetzen';
     $('touch').style.setProperty('--accent', ability?.color || '#e4e6f4');
   }
   panel.querySelector('i').style.transform =
@@ -911,7 +939,7 @@ function overlay(now) {
   const w = effects.width,
     h = effects.height;
   ctx.clearRect(0, 0, w, h);
-  if (!config.particles) return;
+  if (!config.particles || reduceMotion.matches) return;
   if (state === 'home' || state === 'results') {
     for (const [x, y, z] of sparks) {
       const f = (now * 0.000095 * (1 + z) + y) % 1;
@@ -955,12 +983,17 @@ function overlay(now) {
     }
   }
 }
+let pendingFrame = 0;
+function drawNext() {
+  pendingFrame ||= requestAnimationFrame(frame);
+}
 function frame(now) {
+  pendingFrame = 0;
   const dt = clamp((now - previous) / 1000, 0, 0.1);
   previous = now;
   if (driving()) update(dt, now);
   overlay(now);
-  requestAnimationFrame(frame);
+  if (driving() || (config.particles && !reduceMotion.matches && (state === 'home' || state === 'results'))) drawNext();
 }
 export function init() {
   window.addEventListener('resize', resize);
@@ -975,5 +1008,5 @@ export function init() {
     if (online && !invite) toast('Unvollständige Einladung. Lass dir einen neuen Link schicken.', 4800);
     else showLobby(hooks, invite);
   }
-  requestAnimationFrame(frame);
+  reduceMotion.addEventListener('change', drawNext);
 }

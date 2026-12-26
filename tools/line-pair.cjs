@@ -99,6 +99,15 @@ async function main() {
     console.log(mode, engine, 'Startfeld');
     await click(host, 'launch');
     await both(ready);
+    if (mobile) {
+      const arrow = (side) => guest.locator('#touch [data-key=' + side + ']');
+      await arrow('left').hover();
+      await guest.mouse.down();
+      await arrow('right').hover();
+      assert.equal(await guest.locator('#touch .held').getAttribute('data-key'), 'right');
+      await guest.mouse.up();
+      assert.equal(await guest.locator('#touch .held').count(), 0);
+    }
     await both((p) => p.keyboard.down('w'));
     await both((p) =>
       p.waitForFunction(() => Number(document.querySelector('#speed').textContent) > 130, null, {
