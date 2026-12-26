@@ -107,6 +107,20 @@ async function main() {
       assert.equal(await guest.locator('#touch .held').getAttribute('data-key'), 'right');
       await guest.mouse.up();
       assert.equal(await guest.locator('#touch .held').count(), 0);
+      if (engine === 'chrome') {
+        const cdp = await guest.context().newCDPSession(guest);
+        await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { left: 59, right: 59, bottom: 20 } });
+        await guest.setViewportSize({ width: 852, height: 283 });
+        await wait(guest, '#hud.rear');
+        const clear = await guest.evaluate(() => {
+          const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+          return box('.timer').right < box('#pauseBtn').left && box('#map').bottom < box('.speed').top;
+        });
+        assert.ok(clear, 'Rennzeit und Tacho müssen mit Displayausschnitt lesbar bleiben');
+        await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: {} });
+        await cdp.detach();
+        await guest.setViewportSize({ width: 390, height: 844 });
+      }
     }
     await both((p) => p.keyboard.down('w'));
     await both((p) =>

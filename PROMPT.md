@@ -37,6 +37,8 @@ Reifenspuren und flache Reflexe strukturieren den Asphalt. Die Kamera im Hochfor
 
 ### Wiederholbare Prüfung
 
+Prüfe auch das Querformat mit der Safari-Leiste und dem Displayausschnitt auf beiden Seiten. Die Pause-Taste und das Pausenmenü beachten den seitlichen Schutzrand. Bei eingeschaltetem Spiegel und 59 Pixeln seitlichem Schutzrand müssen alle Ziffern der Rennzeit links neben der Pause stehen. Auch bei Tempo 130 darf die Karte keinen Teil des Tachos verdecken. Im flachen Querformat steht das Impressum oben zwischen Marke und Tasten. Die untere Leiste fängt dort keine Eingaben für Einstellungen oder Hauptmenü ab.
+
 Eine Kurve anbremsen, bei gehaltener Bremse die Lenkseite wechseln und den zweiten Kontakt abbrechen. Über drei Runden bis zur Wertung fahren. Im Duell eine Pause auf beiden Seiten prüfen.
 
 Für die Browserprüfungen in einem zweiten Terminal die Vorschau mit `npm start` öffnen. Die Einladung bleibt in der Testsitzung.

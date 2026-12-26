@@ -36,6 +36,8 @@ Beide Verfahren verwenden das unveränderte lokale [Datenkanalmodul](docs/lib/pq
 
 ## Grafik und Steuerung · 26. Dezember 2026
 
+Die Pause-Taste und das Pausenmenü beachten den seitlichen Schutzrand. Für die Rennzeit und die Pause gilt derselbe rechte Schutzrand. Im Querformat bis 330 Pixel Höhe sind Karte und Tempoanzeige kleiner. Im flachen Querformat steht das Impressum oben zwischen Marke und Tasten. Die untere Leiste fängt dort keine Eingaben für Einstellungen oder Hauptmenü ab.
+
 Die Seite lädt die lokalen ES-Module aus docs über HTTP. Die Startseite und die Verweise auf die geänderten Module tragen denselben Stand. Eine Berührung wechselt die Richtung, indem die Steuerung unter dem Kontakt neu ermittelt wird. Belegte Tasten anderer Kontakte bleiben erhalten.
 
 Der Finger kann direkt von links nach rechts gleiten. Bremse und Schild bleiben dabei unabhängig gedrückt. Die Anzeige trennt ein bereites Item von einer bereits verbrauchten Aktion.
